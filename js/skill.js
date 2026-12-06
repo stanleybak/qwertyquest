@@ -390,6 +390,24 @@ export function lessonPrompt(p) {
   return res;
 }
 
+// ---------- letters ----------
+/**
+ * One line of a letter: a real phrase or sentence whenever this player's keys
+ * allow one, leaning toward their weak keys. Only the first home-row steps,
+ * which have no phrases yet, fall back to ordinary prompts.
+ */
+export function letterLine(p) {
+  if (p.step < NS) {
+    const ph = phrasesUpTo(p.step), long = ph.filter(x => x.split(' ').length >= 3);
+    const from = long.length >= 8 ? long : ph;
+    if (from.length >= 6) { const t = pickWeak(p, from, { boost: STAGES[p.step].keys, tries: 6 }); return { text: t, say: t }; }
+    const g = genPrompt(p, 1, false);
+    return { text: g.text, spaced: g.spaced, say: g.say };
+  }
+  if (p.step === NS) return { text: pick(DATA.phrases) };
+  return { text: pick(p.step >= MAX_STEP && Math.random() < 0.3 ? DATA.passages : DATA.facts) };
+}
+
 // ---------- tricky-key practice ----------
 /** A second chance at a practice line that had a slip: the same idea, but shorter. */
 export function easierLine(p, line, hard) {

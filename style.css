@@ -44,17 +44,17 @@ button.link { background: none; box-shadow: none; text-decoration: underline; co
 @keyframes shake { 25% { transform: translateX(calc(-50% - 6px)); } 75% { transform: translateX(calc(-50% + 6px)); } }
 .card.shake { animation-name: shake2; }
 @keyframes shake2 { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
-#prompt, #dprompt { font-family: var(--mono); font-weight: 700; font-size: clamp(1.9rem, 4vw, 3rem); line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
-#prompt.spaced, #dprompt.spaced { font-size: clamp(3rem, 7vw, 4.4rem); }
-#prompt.spaced span, #dprompt.spaced span { margin: 0 .18em; }
-#prompt.long, #dprompt.long { font-size: clamp(1.25rem, 2.3vw, 1.6rem); font-weight: 500; text-align: left; }
+#prompt, #dprompt, #lprompt { font-family: var(--mono); font-weight: 700; font-size: clamp(1.9rem, 4vw, 3rem); line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+#prompt.spaced, #dprompt, #lprompt.spaced { font-size: clamp(3rem, 7vw, 4.4rem); }
+#prompt.spaced span, #dprompt, #lprompt.spaced span { margin: 0 .18em; }
+#prompt.long, #dprompt, #lprompt.long { font-size: clamp(1.25rem, 2.3vw, 1.6rem); font-weight: 500; text-align: left; }
 .ch { border-radius: 6px; padding: 0 1px; color: #8a8298; }
 .ch.ok { color: var(--good); }
 .ch.cur { background: #ffe08a; color: var(--ink); box-shadow: 0 3px 0 var(--accent); }
 .ch.cur.sp { box-shadow: 0 3px 0 var(--accent), inset 0 -4px 0 #0002; }
 .ch.err { background: #ffc9c9; color: var(--bad); }
-#found, #dfound { font-family: var(--mono); font-size: 1.4rem; color: #6b6480; margin-bottom: 2px; }
-#found b, #dfound b { color: var(--bad); text-decoration: underline wavy; }
+#found, #dfound, #lfound { font-family: var(--mono); font-size: 1.4rem; color: #6b6480; margin-bottom: 2px; }
+#found b, #dfound, #lfound b { color: var(--bad); text-decoration: underline wavy; }
 #hint { font-size: 1.25rem; font-weight: 600; color: #4d4566; min-height: 1.3em; margin-top: 2px; }
 
 #kb { --kp: 42px; margin-top: 10px; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; user-select: none; }
@@ -134,7 +134,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 #crewNet small { display: block; color: #6b6480; font-weight: 600; font-size: .95rem; }
 #crewNet .code { font: 800 1.35rem var(--mono); color: var(--ink); background: #fff1e3; border-radius: 10px; padding: 6px 10px; margin: 4px 0 6px; user-select: all; }
 #hud #crewNet button { width: 100%; height: auto; font-size: 1.05rem; font-weight: 800; padding: 10px 12px; border-radius: 12px; background: #e3f6d8; }
-#drillSkip, #partyStay, #questSkip { display: block; margin: 12px auto 0; font-size: 1.1rem; }
+#drillSkip, #partyStay, #questSkip, #letterDrop { display: block; margin: 12px auto 0; font-size: 1.1rem; }
 .ask { background: var(--paper); border-radius: 18px; padding: 14px 16px; box-shadow: 0 6px 18px #0005; font-size: 1.25rem; font-weight: 800; animation: pop .25s ease-out; }
 .ask button { margin: 10px 8px 0 0; font-size: 1.15rem; font-weight: 800; }
 .ask button.yes { background: var(--good); color: #fff; }
@@ -153,3 +153,6 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .opt.free small { font: 700 .55em var(--round); color: #2a7a4b; }
 #questWho > div { font-weight: 700; } #questWho .face { font-size: 3rem; line-height: 1.2; }
 #questWho small { display: block; color: #6b6480; font-weight: 600; }
+#letterDone { text-align: left; font-family: var(--mono); color: var(--good); font-size: 1.1rem; line-height: 1.5; min-height: 1em; }
+#lkb { min-height: 8px; }
+#letterScore { font-size: 1.5rem; }

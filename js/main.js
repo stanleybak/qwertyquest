@@ -200,7 +200,7 @@ function updateKb(next) {
   const kb = $('kb');
   // The guide is a crutch, so it only appears when it helps: while keys are
   // new, after a slip, or when the player has been stuck on a key for a while.
-  const show = DR.on ? !!T.p && DR.slip : P.guide && mode === 'game' && (!!T.p || !!CH.opts)
+  const show = DR.on || LT.on ? !!T.p && DR.slip : P.guide && mode === 'game' && (!!T.p || !!CH.opts)
     && (P.fresh > 0 || P.step < 5 || (P.layout === 'dvorak' && P.step < S.STAGES.length) || T.miss > 0 || performance.now() - Math.max(T.last, T.shown) > 4000);
   if (show === kbShown && next === kbNext) return;
   kbShown = show; kbNext = next;
@@ -223,7 +223,8 @@ function updateKb(next) {
 // ---------- typing engine (shared by the game and the tricky-key practice) ----------
 const DR = { on: false, keys: [], list: [], i: 0, clean: 0, slip: false }; // tricky-key practice, see below
 /** Typing that counts: toward lessons, streaks and shields. Practice does not. */
-const live = () => mode === 'game' && !DR.on;
+const LT = { on: false }; // a letter being written, see below
+const live = () => mode === 'game' && !DR.on && !LT.on;
 const T = { shown: 0, errs: new Set(), p: null, pos: 0, clean: true, last: 0, t0: 0, hits: 0, miss: 0, els: null, onDone: null, key: null };
 
 function setPrompt(p, els, onDone) {
@@ -263,7 +264,7 @@ function typeChar(ch) {
     const before = T.last;
     S.recordKey(P, want, true, T.pos > 0 ? now - T.last : 0);
     T.last = now; T.hits++; T.pos++;
-    if (live()) S.lessonKey(P, true, T.pos > 1 ? now - before : 0);
+    if (live()) { S.lessonKey(P, true, T.pos > 1 ? now - before : 0); P.rh = (P.rh || 0) * 0.995 + 1; } // rh, rm: hits and misses over roughly the last 200 keys
     firstHit(want);
     sfx.key();
     if (T.pos >= T.p.text.length) { const cb = T.onDone; cb((now - T.t0) / 1000); return; }
@@ -275,7 +276,7 @@ function typeChar(ch) {
   T.miss++; DR.slip = true; T.bad.add(T.pos); T.errs.add(want === ' ' ? 'space' : want.toLowerCase());
   sfx.bad();
   if (live()) {
-    S.lessonKey(P, false);
+    S.lessonKey(P, false); P.rm = (P.rm || 0) * 0.995 + 1;
     me.stumble = 0.5;
     if (P.shields > 0 && T.clean) { P.shields--; floatText('🛡️ saved!', me.x, me.y - 100, '#2f7de1'); }
     else { T.clean = false; P.streak = 0; }
@@ -772,7 +773,10 @@ const ERRANDS = [
   { mode: 'door', icon: '📰', title: 'Paper round', ask: 'The newspapers are here! Leave one on the doorstep of each of these buildings.', at: 'leave a newspaper here', got: 'gets a newspaper' },
   { mode: 'door', icon: '💐', title: 'Flower delivery', ask: 'Flowers for the neighbors! Leave a bunch at the door of each of these buildings.', at: 'leave the flowers here', got: 'gets a bunch of flowers' },
   { mode: 'door', icon: '🥛', title: 'Milk round', ask: 'Fresh milk! Leave a bottle on the doorstep of each of these buildings.', at: 'leave a bottle here', got: 'gets a bottle of milk' },
+  // written first, then carried to one neighbor (see letters, below)
+  { mode: 'letter', icon: '💌', title: 'A letter', ask: '', at: 'and hand over your letter', got: '' },
 ];
+const LETTER = ERRANDS.length - 1;
 const ERRAND_EVERY = 90;  // prompts between one errand and the next being offered
 const errandMode = () => ERRANDS[P.quest.k].mode || 'visit';
 /** Prompts typed at each stop. */
@@ -798,8 +802,9 @@ function offerErrand() {
   const spots = errandSpots();
   P.questAt = P.loads;
   if (spots.length < 3) return;
-  let k = (Math.random() * ERRANDS.length) | 0;
-  if (k === P.questK) k = (k + 1 + ((Math.random() * (ERRANDS.length - 1)) | 0)) % ERRANDS.length; // never the same errand twice running
+  if (P.questK !== LETTER || Math.random() < 0.3) return offerLetter(spots[(Math.random() * spots.length) | 0]); // most errands are letters; rarely two running
+  let k = (Math.random() * LETTER) | 0;
+  if (k === P.questK) k = (k + 1 + ((Math.random() * (LETTER - 1)) | 0)) % LETTER; // never the same errand twice running
   P.questK = k;
   const e = ERRANDS[k], mode = e.mode || 'visit', ids = spots.sort(() => Math.random() - 0.5).slice(0, mode === 'door' ? 4 : 3);
   $('questTitle').textContent = `${e.icon} ${e.title}`;
@@ -811,6 +816,7 @@ function offerErrand() {
     const s = document.createElement('small'); s.textContent = m.title;
     d.append(f, m.who, s); box.appendChild(d);
   });
+  $('questGo').textContent = 'Let\'s go ▶';
   $('questPrize').textContent = `🎁 ${mode === 'door' ? 'Reach' : 'Visit'} all ${ids.length} to win a 🏗️ crane (3 double loads) and a 🛡️ shield. Their buildings are marked ${e.icon} on the map.`;
   $('questGo').onclick = () => { P.quest = { k, ids, got: [], n: 0 }; S.saveProfile(P); $('quest').classList.add('hidden'); $('questGo').blur(); toast(`${e.icon} ${e.title}: follow the ${e.icon} marks.`, 'gold'); };
   $('questSkip').onclick = () => { S.saveProfile(P); $('quest').classList.add('hidden'); };
@@ -818,6 +824,109 @@ function offerErrand() {
   $('questGo').focus();
   held.clear(); beep(660, 0.1, 'sine', 0.06); beep(880, 0.14, 'sine', 0.06, 0.12);
 }
+// ---------- letters ----------
+// The usual errand: write a neighbor a short letter and carry it to them. They
+// answer: the player writes down their reply, or a note for someone else, and
+// carries that on. Three letters make the errand. The lines are real phrases
+// and sentences from the player's own level. Speed and accuracy are
+// measured over the whole letter. It is sealed at 90% accuracy, or at the
+// player's own recent accuracy when that is lower.
+const letterEls = () => ({ prompt: $('lprompt'), found: $('lfound') });
+function letterTarget() {
+  const n = (P.rh || 0) + (P.rm || 0), recent = n > 40 ? P.rh / n : 0.9;
+  return Math.round(Math.max(0.6, Math.min(0.9, recent)) * 100);
+}
+function letterLines() {
+  const want = P.step < 5 ? 2 : 3, out = []; // short: three letters make one errand
+  for (let k = 0; out.length < want && k < 200; k++) {
+    const p = S.letterLine(P);
+    if (!out.some(o => o.text === p.text)) out.push(p);
+  }
+  return out;
+}
+const LETTER_LEGS = 3;
+/** from: the neighbor who is sending this one (none for the first letter). */
+function offerLetter(id, leg = 1, from = null) {
+  const m = missionAt(id), need = letterTarget(), place = m.title.replace(/^The /, 'the ');
+  P.questK = LETTER;
+  $('questTitle').textContent = from ? `💌 ${from.who} writes to ${m.who}` : `💌 A letter for ${m.who}`;
+  $('questAsk').textContent = from ? `${from.who} loved your letter, and now has something to tell ${m.who}. Write it down for ${from.who}, then carry it to ${place}. (Letter ${leg} of ${LETTER_LEGS})`
+    : `${m.who} would love a letter from you. Write it, then carry it to ${place}. There may be an answer to carry on!`;
+  const box = $('questWho'); box.innerHTML = '';
+  const d = document.createElement('div'), f = document.createElement('div'); f.className = 'face'; f.textContent = m.face;
+  const sm = document.createElement('small'); sm.textContent = m.title; d.append(f, m.who, sm); box.appendChild(d);
+  $('questPrize').textContent = `🎁 Type it ${need}% accurate or better to seal it. Deliver all ${LETTER_LEGS} letters to win a 🏗️ crane (3 double loads) and a 🛡️ shield.`;
+  $('questGo').textContent = 'Write the letter ▶';
+  $('questGo').onclick = () => { $('quest').classList.add('hidden'); $('questGo').blur(); startLetter(id, leg, from); };
+  $('questSkip').onclick = () => { P.questAt = P.loads; S.saveProfile(P); $('quest').classList.add('hidden'); };
+  $('quest').classList.remove('hidden');
+  $('questGo').focus();
+  held.clear(); beep(660, 0.1, 'sine', 0.06); beep(880, 0.14, 'sine', 0.06, 0.12);
+}
+function startLetter(id, leg = 1, from = null) {
+  const m = missionAt(id);
+  Object.assign(LT, { on: true, id, leg, from, lines: letterLines(), i: 0, chars: 0, miss: 0, secs: 0, need: letterTarget() });
+  $('letterTitle').textContent = `💌 Dear ${m.who},`;
+  $('letterEnd').classList.add('hidden'); $('letterRun').classList.remove('hidden');
+  $('letter').classList.remove('hidden');
+  $('lkb').appendChild($('kb'));
+  held.clear();
+  nextLetterLine();
+}
+const letterStats = () => ({ wpm: Math.round(LT.chars / 5 / Math.max(1 / 60, LT.secs / 60)), acc: Math.round(LT.chars / Math.max(1, LT.chars + LT.miss) * 100) });
+function nextLetterLine() {
+  const box = $('letterDone'); box.innerHTML = '';
+  for (const l of LT.lines.slice(0, LT.i)) { const d = document.createElement('div'); d.textContent = l.text; box.appendChild(d); }
+  const st8 = letterStats();
+  $('letterStats').textContent = `Line ${Math.min(LT.i + 1, LT.lines.length)} of ${LT.lines.length}` + (LT.i ? `  ·  ${st8.wpm} words a minute  ·  ${st8.acc}% accurate` : '') + `  ·  needs ${LT.need}%`;
+  if (LT.i >= LT.lines.length) return endLetter();
+  DR.slip = false; // the keyboard picture stays away until a key is missed
+  setPrompt(LT.lines[LT.i], letterEls(), secs => { LT.chars += T.p.text.length; LT.miss += T.miss; LT.secs += secs; LT.i++; nextLetterLine(); });
+}
+/** Put the letter screen away. keep: the result stays up for the player to read. */
+function closeLetter(keep) {
+  if (LT.on) { LT.on = false; setPrompt(null, letterEls(), null); $('panel').appendChild($('kb')); }
+  if (!keep) $('letter').classList.add('hidden');
+}
+function endLetter() {
+  const { wpm, acc } = letterStats(), ok = acc >= LT.need, m = missionAt(LT.id);
+  closeLetter(true);
+  $('letterRun').classList.add('hidden'); $('letterEnd').classList.remove('hidden');
+  $('letterScore').textContent = `${wpm} words a minute  ·  ${acc}% accurate`;
+  $('letterVerdict').textContent = ok ? `Signed and sealed! Now carry it to ${m.who} at ${m.title.replace(/^The /, 'the ')}.` : `Too many smudges to send: it needs ${LT.need}% or better. Slow down a little and write it again?`;
+  $('letterOk').textContent = ok ? 'Deliver it ▶' : 'Write it again ▶';
+  $('letterOk').onclick = () => {
+    $('letterOk').blur();
+    if (!ok) return startLetter(LT.id, LT.leg, LT.from);
+    closeLetter(false);
+    P.quest = { k: LETTER, ids: [LT.id], got: [], n: 0, wpm, acc, leg: LT.leg }; P.bestWpm = Math.max(P.bestWpm || 0, wpm);
+    S.saveProfile(P); sfx.win(); toast(`💌 Follow the 💌 mark to ${m.who}.`, 'gold');
+  };
+  $('letterDrop').classList.toggle('hidden', ok);
+  $('letterDrop').onclick = () => { closeLetter(false); S.saveProfile(P); };
+  $('letterOk').focus();
+  ok ? sfx.win() : beep(300, 0.14, 'triangle', 0.06);
+}
+/** Hand the letter to the neighbor it was written for. */
+function deliverLetter() {
+  const q = P.quest, m = inside.m, leg = q.leg || 1;
+  // not the last one: this neighbor has an answer, or a note for somebody else
+  const next = leg < LETTER_LEGS ? errandSpots().filter(id => id !== inside.id).sort(() => Math.random() - 0.5)[0] : null;
+  if (next) {
+    P.quest = null; inside.talk = 7; confetti(me.x, me.y - 60, 30); sfx.win();
+    toast(`💌 ${m.who} loved your letter! ${q.wpm} words a minute, ${q.acc}% accurate.`, 'gold');
+    S.saveProfile(P);
+    return offerLetter(next, leg + 1, m);
+  }
+  const shield = P.shields < 3;
+  P.crane += 3; if (shield) P.shields++;
+  P.errands++; P.letters = (P.letters | 0) + 1; P.quest = null; P.questAt = P.loads;
+  inside.talk = 7; confetti(me.x, me.y - 60, 60); sfx.win(); npc(`m_${m.id}_done`);
+  toast(`💌 ${m.who} loved the letter! ${q.wpm} words a minute, ${q.acc}% accurate. All delivered: you win a 🏗️ crane${shield ? ' and a 🛡️ shield' : ''}.`, 'gold');
+  for (const it of S.newUnlocks(P)) setTimeout(() => toast(`🎁 New in your wardrobe: ${it.e} ${it.name}`, 'gold'), 1400);
+  S.saveProfile(P);
+}
+
 /** One prompt typed for the neighbor here. */
 function errandStep(id) {
   const q = P.quest, e = ERRANDS[q.k], m = missionAt(id);
@@ -1565,6 +1674,7 @@ function paintDots(c) {
 function pressEnter() {
   if (engaged) return;
   const c = context();
+  if (c.base && c.base[0] === 'q' && errandMode() === 'letter') return deliverLetter();
   if (c.base) {
     // Slipped prompts stay owed for the whole challenge: a whole building, a whole site, a whole problem.
     const deck = c.base[0] === 'i' ? 'i' + inside.id : c.base.split(':')[0] + (c.base[0] === 's' ? ':' + c.zone : '');
@@ -1880,6 +1990,10 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   if (mode === 'start' || mode === 'lobby') return;
   const ch = charOf(e);
+  if (LT.on) { // a letter being written has the keyboard
+    if (e.key === 'Tab') { closeLetter(false); e.preventDefault(); } else if (ch) { e.preventDefault(); typeChar(ch); }
+    return;
+  }
   if (DR.on) { // tricky-key practice has the keyboard
     if (e.key === 'Tab') { endDrill(false); e.preventDefault(); } else if (ch) { e.preventDefault(); typeChar(ch); }
     return;
@@ -2033,4 +2147,4 @@ if (resume && P.name && P.placed) {
   join.focus();
 }
 if (P.name || resume) lookAhead(); // a returning player: start looking for the city right away
-window.__qq = { P, get inside() { return inside; }, get st() { return st; }, get net() { return net; }, me, T, CH, G, enter: id => enterBuilding(id), get engaged() { return engaged; }, get redo() { return redo; }, get host() { return host; }, others, roomKeyOf, S, matesHere, get vote() { return st.vote; }, district, party }; // for debugging in the console
+window.__qq = { letter: id => startLetter(id), P, get inside() { return inside; }, get st() { return st; }, get net() { return net; }, me, T, CH, G, enter: id => enterBuilding(id), get engaged() { return engaged; }, get redo() { return redo; }, get host() { return host; }, others, roomKeyOf, S, matesHere, get vote() { return st.vote; }, district, party }; // for debugging in the console
