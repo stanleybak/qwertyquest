@@ -1842,7 +1842,8 @@ function frame(now) {
   let dx = inside ? 0 : (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
   let dy = inside ? 0 : (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0);
   if (inside) {
-    auto = null; inside.pop += dt; inside.talk = Math.max(0, inside.talk - dt); inside.peek = Math.max(0, inside.peek - dt);
+    auto = null; inside.pop += dt; if (!(inside.peek > 0 && inside.m.pick === 'memory')) inside.talk = Math.max(0, inside.talk - dt); // the bubble's time starts once the plan has faded
+    inside.peek = Math.max(0, inside.peek - dt);
     if (st.team?.fx && st.team.fx.i !== inside.fxI) { // a teammate's word just landed
       inside.fxI = st.team.fx.i; inside.fxAt = now;
       if (st.team.fx.by !== net.selfId) st.team.fx.amt >= 2 ? [659, 784, 1047].forEach((f, i) => beep(f, 0.12, 'triangle', 0.07, i * 0.07)) : beep(520, 0.05, 'triangle', 0.04);

@@ -192,7 +192,7 @@ export function drawInterior(ctx, v) {
   v.drawMe(fx(v.x), fy(v.y));
   floorItems.filter(s => s.y > v.y).forEach(drawItem);
 
-  if (v.talk > 0) {
+  if (v.talk > 0 && !(m.pick === 'memory' && v.peek > 0)) { // the plan is on show: the speech bubble would cover part of it, so it waits
     ctx.font = '600 18px system-ui';
     const lines = wrap(ctx, done ? m.thanks : m.ask, Math.min(340, W * 0.45));
     const bw = Math.max(...lines.map(l => ctx.measureText(l).width)) + 24, bh = lines.length * 24 + 16;
