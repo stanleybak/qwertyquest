@@ -156,3 +156,4 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 #letterDone { text-align: left; font-family: var(--mono); color: var(--good); font-size: 1.1rem; line-height: 1.5; min-height: 1em; }
 #lkb { min-height: 8px; }
 #letterScore { font-size: 1.5rem; }
+#powers { pointer-events: auto; cursor: pointer; }

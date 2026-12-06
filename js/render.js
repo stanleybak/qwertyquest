@@ -188,6 +188,7 @@ export function drawPlayer(ctx, p, x, y, t) {
   else { ctx.beginPath(); ctx.arc(-5 + ex, -52, 2, 0, 7); ctx.arc(5 + ex, -52, 2, 0, 7); ctx.fill(); }
   ctx.beginPath(); ctx.arc(ex, -46, 4, 0.1 * Math.PI, 0.9 * Math.PI); ctx.lineWidth = 1.5; ctx.strokeStyle = '#2b2340'; ctx.stroke();
   // hat
+  if (p.carry) emoji(ctx, p.carry, 0, -96, 34); // held up over the head
   if (p.hat === '🥷' || p.hat === '🤠') emoji(ctx, p.hat, 0, p.hat === '🤠' ? -54 : -50, 31); // these two are whole faces: they go over the face, not on top of the head
   else if (p.hat) emoji(ctx, p.hat, 0, -66, 24);
   else { ctx.fillStyle = '#ffcc00'; ctx.beginPath(); ctx.arc(0, -56, 13, Math.PI, 0); ctx.fill(); ctx.fillRect(-16, -58, 32, 4); }
@@ -208,7 +209,7 @@ export function drawPlayer(ctx, p, x, y, t) {
   ctx.fillStyle = '#fff'; ctx.fillText(label, x, y + 18);
   if (p.typing) { // what another player is typing: done letters green, the one they are on marked
     ctx.font = '700 15px ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
-    const chars = [...p.typing], cw = ctx.measureText('m').width, w = chars.length * cw + 16, by = y - 122 - (ride ? 10 : 0), x0 = x - w / 2 + 8;
+    const chars = [...p.typing], cw = ctx.measureText('m').width, w = chars.length * cw + 16, by = y - 122 - (ride ? 10 : 0) - (p.carry ? 26 : 0), x0 = x - w / 2 + 8;
     ctx.fillStyle = '#fffaf0ee'; rr(ctx, x - w / 2, by - 12, w, 24, 8); ctx.fill();
     ctx.strokeStyle = '#0002'; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.textAlign = 'left';
@@ -324,7 +325,28 @@ export function draw(ctx, v) {
   for (let i = 0; i <= st.d; i++) {
     const D = district(i);
     if (Math.abs(D.cx - cam.x) > w / 2 + CELL_W || Math.abs(D.cy - cam.y) > h / 2 + CELL_H) continue;
-    for (const o of D.decor) things.push({ y: o.y, f: () => emoji(ctx, o.e, sx(o.x), sy(o.y) - 18, 40) });
+    for (const o of D.props) {
+      const moved = st.props && st.props[o.id];
+      if ((st.held && st.held[o.id]) || moved === 0) continue; // in someone's hands, or in someone's house
+      const x = moved ? moved[0] : o.x, y = moved ? moved[1] : o.y, near = v.nearProp === o.id;
+      things.push({ y, f: () => {
+        if (near) { // it lights up: this one can be picked up
+          ctx.fillStyle = '#fff6a8cc'; ctx.beginPath(); ctx.ellipse(sx(x), sy(y) - 4, 30, 12, 0, 0, 7); ctx.fill();
+          ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 3; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -t * 20; ctx.stroke(); ctx.setLineDash([]);
+        }
+        emoji(ctx, o.e, sx(x), sy(y) - 18 - (near ? Math.abs(Math.sin(t * 5)) * 5 : 0), 40);
+      } });
+    }
+    if (i === 0 && v.home) { // the house every player keeps their own things in
+      const H = v.home;
+      things.push({ y: H.y - 20, f: () => {
+        drawZone(ctx, sx(H.x), sy(H.y + 16), H.near, t);
+        emoji(ctx, '🏡', sx(H.x), sy(H.y) - 44, 70);
+        ctx.font = '800 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#2b2340';
+        ctx.strokeText('YOUR HOUSE', sx(H.x), sy(H.y) - 88); ctx.fillText('YOUR HOUSE', sx(H.x), sy(H.y) - 88);
+      } });
+    }
     // traffic rolls along the road
     const cars = D.river ? [] : TRAFFIC[D.env] || [], span = CELL_W - 120;
     cars.forEach((e, k) => {

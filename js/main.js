@@ -1,7 +1,7 @@
 // QwertyQuest: screens, input, the typing engine, and the frame loop.
 import * as S from './skill.js';
 import { Net, findRoom } from './net.js';
-import { Host, newState, loadWorlds, saveWorld, dropWorld, legacyWorld, roomKeyOf, toMask, district, ZONE_R, JOBS, onRiver, walkable, cellOf } from './world.js';
+import { Host, newState, loadWorlds, saveWorld, dropWorld, legacyWorld, roomKeyOf, toMask, district, ZONE_R, JOBS, onRiver, walkable, cellOf, propOf, homeSpot } from './world.js';
 import * as Voice from './voice.js';
 import { missionFor, drawInterior, nearSpot, isFinale, setMix } from './missions.js';
 import { draw, drawPlayer, COLORS } from './render.js';
@@ -27,7 +27,7 @@ const cam = { x: 0, y: 0 };
 const asked = new Set();
 let curJob = 0;
 let inside = null;             // { id, m, placed, pop } while visiting a building
-let doorId = null, nagAt = 0;
+let doorId = null, nagAt = 0, nearProp = '';
 const redo = [];               // prompts typed with a slip; each comes back until it is typed clean
 let redoGap = 0, lastSlip = false, redoDeck = '';
 const CH = { opts: null, buf: '', clean: true, slips: 0 }; // a choice of labelled things: type one label to pick it
@@ -1092,6 +1092,8 @@ const handlers = {
     else if (kind === 'hold') host.hold(data);
     else if (kind === 'vote') host.vote(from, data);
     else if (kind === 'team') host.teamAct(from, data);
+    else if (kind === 'take' || kind === 'drop' || kind === 'keep') host.carry(from, kind, data);
+    else if (kind === 'give') host.give(from, data);
     else if (kind === 'grab') {
       const it = host.grab(from, data || {});
       if (it) from === net.selfId ? grant(it.t) : net.sendTo(from, 'grant', { t: it.t });
@@ -1199,7 +1201,7 @@ function hostCity(id) {
   const saved = id && loadWorlds()[id];
   const world = saved ? { id, key: saved.key, name: saved.name } : { id: rid(), key: rid(), name: `${P.name}'s city` };
   st = newState();
-  if (saved) Object.assign(st, { d: saved.d, have: saved.have.slice(), total: saved.total, rooms: { ...saved.rooms }, built: saved.built | 0, next: saved.next || null, gen: saved.gen | 0, mix: saved.mix });
+  if (saved) Object.assign(st, { d: saved.d, have: saved.have.slice(), total: saved.total, rooms: { ...saved.rooms }, built: saved.built | 0, next: saved.next || null, gen: saved.gen | 0, mix: saved.mix, props: { ...saved.props } });
   host = new Host(st);
   net.open(world);
   enterCity();
@@ -1445,7 +1447,7 @@ function claim() {
   return inside.m.game === 'furnish' && engaged && engaged.startsWith('i') ? +engaged.split(':').pop() : -1;
 }
 /** What this player is doing in the building. A fire in the bakery and the bakery's own game are different scenes. */
-const scene = () => (inside.job ? 'fire' : inside.m.game);
+const scene = () => (inside.job ? 'fire' : inside.m.game === 'home' ? 'h' + net.selfId.slice(0, 6) : inside.m.game); // a house is its owner's alone
 /** Others in the same building and the same scene as this player. */
 const matesHere = now => (inside ? liveOthers(now).filter(o => o.in === inside.id && o.scene === scene()) : []);
 /** The player in this building who has claimed slot i, if any. */
@@ -1471,8 +1473,59 @@ function pickSlot(now) {
   const list = rank % 2 ? [...free].reverse() : free;
   return list.find(i => !taken.has(i)) ?? list[0];
 }
+// ---------- carrying things, and the player's own house ----------
+// The lighter things standing around the city can be picked up with Enter,
+// carried one at a time, and put down anywhere with Enter. The host keeps
+// track of who holds what (see Host.carry). Each player has a house, entered
+// by the one door in the first neighborhood: things carried in stay there,
+// saved with that player, and only they can move them.
+const HOME_ID = '0:9';
+const HOME_M = { id: 'home', who: '', face: '', title: 'Your house', ask: '', thanks: '', items: [], wall: '#f3e7d3', floor: '#c9a67a', game: 'home', goal: '' };
+/** The id of the thing a player is carrying, or ''. */
+const carriedBy = pid => Object.keys(st.held || {}).find(id => st.held[id] === pid) || '';
+const myCarry = () => carriedBy(net.selfId);
+const homeNear = () => { const h = homeSpot(); return Math.hypot(me.x - h.x, (me.y - h.y - 16) / 0.6) < ZONE_R; };
+/** The loose thing the player is standing by, if any. */
+function propNear() {
+  let best = '', bd = 50;
+  for (let i = 0; i <= st.d; i++) for (const o of district(i).props) {
+    const mv = st.props?.[o.id];
+    if (o.fixed || mv === 0 || st.held?.[o.id]) continue;
+    const d = Math.hypot((mv ? mv[0] : o.x) - me.x, (mv ? mv[1] : o.y) - me.y);
+    if (d < bd) { bd = d; best = o.id; }
+  }
+  return best;
+}
+function enterHome() {
+  inside = { id: HOME_ID, m: HOME_M, placed: 6, mask: 63, want: -1, last: -1, fin: true, pop: 1, x: 0.88, y: 0.4, talk: 0, wig: null, near: null, job: 0, out: new Set(), nearF: -1, g: { path: [], labels: {} }, perm: null, peek: 0, keeping: '' };
+  auto = null; held.clear(); stopTyping();
+}
+/** The thing in the house the player is standing by. */
+function homeItemNear() {
+  let best = null, bd = 62;
+  for (const it of P.home) { const d = Math.hypot((it.x - inside.x) * 820, (it.y - inside.y) * 130); if (d < bd) { bd = d; best = it; } }
+  return best;
+}
+const homeAtDoor = () => inside.x > 0.9;
+/** Enter, in the house: put down what is carried, pick up what is near, or leave by the door. */
+function homeEnter() {
+  const id = myCarry(), it = inside.nearItem;
+  if (homeAtDoor()) return leaveBuilding();
+  if (id) {
+    P.home.push({ id, e: propOf(id).e, x: +inside.x.toFixed(3), y: +inside.y.toFixed(3) });
+    inside.keeping = id; net.toHost('keep', { id }); sfx.load(); S.saveProfile(P);
+  } else if (it) { net.toHost('take', { id: it.id, out: true }); sfx.key(); }
+}
+function homeHint() {
+  const id = myCarry(), it = inside.nearItem;
+  return (homeAtDoor() ? (id ? `Press Enter to go outside with ${propOf(id).e}.` : 'Press Enter to go back outside.')
+    : id ? `Press Enter to put ${propOf(id).e} down here.`
+      : it ? `Press Enter to pick up ${it.e}.`
+        : P.home.length ? 'Walk to a thing to move it, or to the door to leave.' : 'Your house is empty. Go out, pick something up with Enter, and carry it in.') + '  (Q to go outside)';
+}
+
 /** Rooms the player walks around in: furnishing, and fires or leaks. */
-const roomWalk = () => !!inside && (!!inside.job || inside.m.game === 'furnish');
+const roomWalk = () => !!inside && (!!inside.job || inside.m.game === 'furnish' || inside.m.game === 'home');
 function leaveBuilding() { inside = null; stopTyping(); Voice.stop(); }
 /** Put the keyboard down: no challenge runs until the player presses Enter again. */
 function stopTyping() {
@@ -1564,6 +1617,7 @@ function tally(p, clean, errs, secs) {
 
 /** What could be worked on from where the player stands. Nothing starts until they press Enter. */
 function context() {
+  if (inside && inside.m.game === 'home') { inside.nearItem = myCarry() ? null : homeItemNear(); return { base: null, job: null, zone: -1 }; }
   if (inside) {
     const j = inside.job && st.jobs.find(x => x.id === inside.job);
     if (inside.job && !j) inside.job = 0; // solved: the room goes back to normal
@@ -1622,6 +1676,7 @@ function updatePrompt() {
     return c.zone;
   }
   let hint;
+  nearProp = !inside && !c.base && !myCarry() ? propNear() : '';
   if (c.base && c.base[0] === 'q') hint = inside ? `${ERRANDS[P.quest.k].icon} Press Enter to see ${inside.m.who} ${ERRANDS[P.quest.k].at}.  (Q to go outside)` : `${ERRANDS[P.quest.k].icon} ${missionAt(c.base.slice(1)).title}: press Enter to ${ERRANDS[P.quest.k].at}.`;
   else if (inside && c.job) {
     const what = c.job.t ? 'leak' : 'fire';
@@ -1652,6 +1707,10 @@ function updatePrompt() {
   else if (district(st.d).sites.every((s, k) => st.have[k] >= s.need)) hint = 'All built! Now go inside each ❗ building and help. Press Enter for the nearest one.';
   else hint = 'Walk to a glowing circle. Press Enter for the nearest one.';
   if (P.quest && !inside && !c.base && !doorId) hint = errandHint() || hint;
+  if (inside && inside.m.game === 'home') hint = homeHint();
+  else if (!inside && myCarry()) hint = homeNear() ? `🏡 Press Enter to carry ${propOf(myCarry()).e} into your house.` : `Press Enter to put ${propOf(myCarry()).e} down. Your house 🏡 is in ${district(0).name}.`;
+  else if (!inside && !c.base && homeNear()) hint = '🏡 Your house. Press Enter to go in.';
+  else if (nearProp) hint = `Press Enter to pick up ${propOf(nearProp).e}.`;
   $('hint').textContent = hint;
   return c.zone;
 }
@@ -1690,6 +1749,13 @@ function paintDots(c) {
 function pressEnter() {
   if (engaged) return;
   const c = context();
+  if (inside && inside.m.game === 'home') return homeEnter();
+  if (!inside && myCarry()) { // hands full: into the house, or down on the ground
+    if (homeNear()) return enterHome();
+    net.toHost('drop', { id: myCarry(), x: me.x, y: me.y + 4 }); sfx.load(); return;
+  }
+  if (!inside && !c.base && homeNear()) return enterHome();
+  if (nearProp && !c.base) { net.toHost('take', { id: nearProp }); sfx.key(); return; }
   if (c.base && c.base[0] === 'q' && errandMode() === 'letter') return deliverLetter();
   if (c.base) {
     // Slipped prompts stay owed for the whole challenge: a whole building, a whole site, a whole problem.
@@ -1762,6 +1828,7 @@ function paintVote() {
 function whereIs(insideId, fresh) {
   if (!fresh) return '…';
   if (!insideId) return 'outside';
+  if (insideId === HOME_ID) return 'at home';
   const [i, k] = insideId.split(':').map(Number);
   return Number.isInteger(i) && k >= 0 && k < 6 ? `in ${missionFor(i, k).title.replace(/^The /, 'the ')}` : 'inside';
 }
@@ -1978,6 +2045,12 @@ function frame(now) {
     f.x += f.vx * dt; f.y += f.vy * dt; if (f.g) f.vy += f.g * dt;
     if ((f.life -= dt) <= 0) fx.splice(i, 1);
   }
+  // who carries what
+  const mine = myCarry();
+  me.carry = mine ? propOf(mine).e : '';
+  for (const o of others.values()) { const id = carriedBy(o.id); o.carry = id ? propOf(id).e : ''; }
+  if (inside && inside.keeping && inside.keeping !== mine) inside.keeping = '';
+  if (mine && mine !== inside?.keeping && P.home.some(it => it.id === mine)) { P.home = P.home.filter(it => it.id !== mine); S.saveProfile(P); } // picked up from the house
   cam.x += (me.x - cam.x) * Math.min(1, dt * 6);
   cam.y += (me.y - 50 + $('panel').offsetHeight / 2 - cam.y) * Math.min(1, dt * 6);
   if (inside) {
@@ -1987,7 +2060,7 @@ function frame(now) {
     const mates = matesHere(now); // others in this same building, doing the same thing
     const colorOf = o => COLORS[o.color % COLORS.length];
     const drawMate = (o, x, y) => drawPlayer(ctx, { ...o, boat: false }, x, y, now / 1000);
-    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), fxAge: (now - (inside.fxAt || 0)) / 1000 });
+    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), home: P.home, nearItem: inside.nearItem, carry: me.carry, fxAge: (now - (inside.fxAt || 0)) / 1000 });
     else drawInterior(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, placed: inside.placed, pop: inside.pop, x: inside.x, y: inside.y, near: inside.near, talk: inside.talk, wig: inside.wig, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, last: inside.last, colorOf, perm: inside.perm, peek: inside.peek });
     updateHud(now);
     return;
@@ -1995,6 +2068,7 @@ function frame(now) {
   draw(ctx, {
     w: vw, h: vh, cam, st, t: now / 1000, me, others: liveOthers(now).filter(o => !o.inside), all: liveOthers(now),
     door: doorId, roomDone: id => roomDone(roomKey(id)),
+    nearProp, home: { ...homeSpot(), near: !inside && homeNear() },
     marks: P.quest ? new Map(errandLeft().map(id => [id, ERRANDS[P.quest.k].icon])) : null,
     zone, job: curJob, weak: st.boss ? S.weakKeys(P, 4) : [], bossHit, fx,
   });
@@ -2078,6 +2152,16 @@ function openAdult() {
     `progress to next step: ${P.credits}/${S.creditsNeeded(P)}` + (weak ? ` · keys to work on: ${weak}` : '');
   $('adult').classList.remove('hidden');
 }
+// Clicking the shields in the bar puts one down just behind the player, for a teammate to walk over and pick up.
+$('powers').onclick = () => {
+  if (mode !== 'game' || inside || !P.shields) return;
+  let x = me.x - me.face * 48, y = me.y;
+  if (!walkable(x, y, st.d)) x = me.x + me.face * 48;
+  if (!walkable(x, y, st.d)) return;
+  P.shields--; S.saveProfile(P); hudAt = 0;
+  net.toHost('give', { x, y }); sfx.load();
+  toast('🛡️ You put a shield down. A teammate can walk over it to pick it up.');
+};
 $('btnWear').onclick = openWardrobe;
 $('btnAdult').onclick = openAdult;
 $('crew').onclick = () => { crewOpen($('crewPop').classList.contains('hidden')); $('crew').blur(); };

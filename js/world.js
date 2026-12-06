@@ -32,6 +32,11 @@ const DECOR = {
   town: ['🌳', '🌷', '⛲', '🌳', '🚲', '🌼'], farm: ['🌾', '🌻', '🐄', '🌽', '🐓', '🌾'], forest: ['🌲', '🌲', '🍄', '🦌', '🌳', '🌲'],
   city: ['🚏', '🌳', '🛴', '🗽', '🚏', '🌳'], beach: ['🌴', '⛱️', '🐚', '🌴', '🦀', '🏄'], snow: ['🌲', '⛄', '🧊', '🌲', '🦌', '🌲'],
 };
+const LOOSE = ['⚽', '🪑', '🧸', '🪴', '📦', '🎈', '🪣', '🧺', '🎸', '🪁', '📻', '🛼', '🏮', '🪆'];
+/** The thing with this id, e.g. '2:9'. */
+export const propOf = id => { const [i, n] = String(id).split(':').map(Number); return Number.isInteger(i) && i >= 0 && i < 5000 ? district(i).props[n] : undefined; };
+/** Where every player's own house stands: by the road in the first neighborhood. */
+export const homeSpot = () => { const D = district(0); return { x: D.cx - 335, y: D.cy - 4 }; };
 const HUES = { farm: [0, 28], forest: [18, 28], snow: [185, 50] }; // barns, cabins, icy blues
 
 function mulberry(seed) {
@@ -104,7 +109,11 @@ export function district(i) {
   // things standing around between the buildings
   const spots = [[-385, -215], [385, -215], [-385, 255], [385, 255], [-125, -125], [125, -125], [-125, 180], [125, 180]];
   const decor = spots.map(([dx, dy]) => ({ x: cx + dx + (r() - 0.5) * 24, y: cy + dy + (r() - 0.5) * 16, e: DECOR[env][Math.floor(r() * DECOR[env].length)] }));
-  const d = { i, cx, cy, sites, decor, env, name: districtName(i), river: hasRiver(i) };
+  // Things a player can pick up and carry: the lighter decorations, and four loose things per neighborhood.
+  const fixed = ['🌳', '🌲', '🌴', '⛲', '🗽', '🚏'];
+  const loose = [[-125, 95], [125, 95], [385, 10], [0, 292]].map(([dx, dy]) => ({ x: cx + dx + (r() - 0.5) * 30, y: cy + dy + (r() - 0.5) * 12, e: LOOSE[Math.floor(r() * LOOSE.length)] }));
+  const props = [...decor, ...loose].map((o, n) => ({ ...o, id: `${i}:${n}`, fixed: fixed.includes(o.e) }));
+  const d = { i, cx, cy, sites, decor, props, env, name: districtName(i), river: hasRiver(i) };
   cache.set(i, d);
   cellIdx.set(`${c.x},${c.y}`, i);
   return d;
@@ -120,6 +129,8 @@ export function newState() {
     vote: null, // a restart being voted on: { by, yes: [ids], left }
     built: 0, next: null, // neighborhoods already constructed beyond the frontier (see Host.settle)
     rooms: {}, // how far each neighbor inside a building has been helped, 0 to 6: shared by everyone
+    props: {}, // things that were moved: id -> [x, y], or 0 while it is in somebody's house
+    held: {},  // things being carried: id -> the player carrying it
     mix: 0,    // the neighborhood from which the bigger mix of games and the team building apply (see missions.js)
     team: null, // the team building's game while it is open: see Host.teamTick
   };
@@ -132,7 +143,7 @@ export function loadWorlds() {
 }
 export function saveWorld(world, st) {
   const all = loadWorlds();
-  all[world.id] = { key: world.key, name: world.name, d: st.d, have: st.have, total: st.total, rooms: st.rooms || {}, built: st.built | 0, next: st.next || null, gen: st.gen | 0, mix: st.mix, at: Date.now() };
+  all[world.id] = { key: world.key, name: world.name, d: st.d, have: st.have, total: st.total, rooms: st.rooms || {}, built: st.built | 0, next: st.next || null, gen: st.gen | 0, mix: st.mix, props: st.props || {}, at: Date.now() };
   const ids = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
   for (const id of ids.slice(8)) delete all[id]; // keep the eight most recent
   try { localStorage.setItem(SAVES, JSON.stringify(all)); } catch { /* ignore */ }
@@ -175,7 +186,7 @@ const roomOk = (k, d) => typeof k === 'string' && /^\d{1,4}:[0-5]:[a-z]{1,12}$/.
 /** Host-side rules. `st` is the live state object; mutate it in place. */
 export class Host {
   constructor(st) {
-    this.st = st; this.clean = {}; this.itemIn = 90; this.recent = []; st.rooms ||= {}; st.jobs ||= []; st.jobId ||= 1; st.jobIn ??= 100;
+    this.st = st; this.clean = {}; this.itemIn = 90; this.recent = []; st.rooms ||= {}; st.jobs ||= []; st.jobId ||= 1; st.jobIn ??= 100; st.props ||= {}; st.held = {};
     // A city from before the bigger mix of games: it starts at the next neighborhood, or at this one if nobody has been helped here yet.
     if (!Number.isInteger(st.mix)) st.mix = Object.keys(st.rooms).some(k => k.startsWith(st.d + ':')) ? st.d + 1 : st.d;
     setMix(st.mix);
@@ -237,6 +248,28 @@ export class Host {
   newDish(t) {
     const most = Math.min(5, t.here.length + 2);
     t.dish = [0, 1, 2].map(() => 1 + Math.floor(Math.random() * most));
+  }
+  /**
+   * Carrying. One thing at a time; a thing can be held by one player. Its place
+   * in the world only changes when it is put down. keep: it went into the
+   * player's own house. out: it is being taken back out of a house.
+   */
+  carry(from, kind, m) {
+    const st = this.st, id = m && typeof m.id === 'string' ? m.id : '', p = /^\d{1,4}:\d{1,2}$/.test(id) && parseInt(id) <= st.d ? propOf(id) : null;
+    if (!p || p.fixed) return;
+    if (kind === 'take') {
+      if (st.held[id] || Object.values(st.held).includes(from) || (st.props[id] === 0 && !m.out)) return;
+      st.held[id] = from;
+    } else if (st.held[id] === from) {
+      if (kind === 'keep') st.props[id] = 0;
+      else if (Number.isFinite(m.x) && Number.isFinite(m.y) && walkable(m.x, m.y, st.d)) st.props[id] = [Math.round(m.x), Math.round(m.y)];
+      delete st.held[id];
+    }
+  }
+  /** A player who left with something in their hands: it goes back where it was (or to its first place, if it came out of a house). */
+  carryTick() {
+    const st = this.st;
+    for (const [id, who] of Object.entries(st.held)) if (!st.order.includes(who)) { delete st.held[id]; if (st.props[id] === 0) delete st.props[id]; }
   }
   /** A player in the team building typed a word with no slips. m: { pick } says what to add to the dish. */
   teamAct(from, m) {
@@ -420,7 +453,7 @@ export class Host {
     if (!all.every(id => v.yes.includes(id))) return;
     setMix(0); // a fresh city has every game from its first neighborhood
     Object.assign(st, {
-      gen: (st.gen | 0) + 1, vote: null, mix: 0, team: null, d: 0, have: [0, 0, 0, 0, 0, 0], total: 0, combo: 0, rooms: {}, built: 0, next: null,
+      gen: (st.gen | 0) + 1, vote: null, mix: 0, team: null, props: {}, held: {}, d: 0, have: [0, 0, 0, 0, 0, 0], total: 0, combo: 0, rooms: {}, built: 0, next: null,
       boss: null, bossIn: 420, items: [], jobs: [], jobIn: 150,
     });
     this.recent = [];
@@ -433,6 +466,13 @@ export class Host {
     if (j && JOBS[j.t].kind === 'run') j.stun = Math.max(j.stun, 3);
   }
 
+  /** A player put one of their shields down for someone else to pick up. */
+  give(from, m) {
+    const st = this.st;
+    if (!m || !Number.isFinite(m.x) || !Number.isFinite(m.y) || !walkable(m.x, m.y, st.d) || st.items.length >= 12) return false;
+    st.items.push({ id: st.itemId++, t: 0, x: Math.round(m.x), y: Math.round(m.y) });
+    return true;
+  }
   grab(from, m) {
     const i = this.st.items.findIndex(x => x.id === m.id);
     if (i < 0) return null;
@@ -467,6 +507,7 @@ export class Host {
 
   tick(dt) {
     this.settle();
+    this.carryTick();
     const st = this.st, D = district(st.d);
     if (st.vote) { // someone who leaves no longer has to agree; an unanswered vote lapses
       if ((st.vote.left -= dt) <= 0) { st.vote = null; this.event('voteNo', {}); } else this.countVotes();
