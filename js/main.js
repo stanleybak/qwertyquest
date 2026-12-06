@@ -8,6 +8,7 @@ import { draw, drawPlayer, COLORS } from './render.js';
 import * as G from './games.js';
 import DATA from './content-data.js';
 import LETTERS from './letters.js';
+import * as Arcade from './arcade.js';
 import VERSION from './version.js';
 
 const $ = id => document.getElementById(id);
@@ -1510,6 +1511,30 @@ function homeItemNear() {
   for (const it of P.home) { if ((it.r | 0) !== inside.room) continue; const d = Math.hypot((it.x - inside.x) * 820, (it.y - inside.y) * 130); if (d < bd) { bd = d; best = it; } }
   return best;
 }
+// ---------- the arcade in the back room ----------
+const ARCADES = ['beat', 'rain', 'pop'], ARC_X = [0.25, 0.5, 0.75];
+/** The machine the player is standing at, or -1. */
+const arcadeNear = () => (inside.room === 1 && inside.y < 0.35 ? ARC_X.findIndex(x => Math.abs(x - inside.x) < 0.08) : -1);
+function openArcade(i) {
+  const kind = ARCADES[i];
+  let hard = S.troubleKeys(P, 4); if (!hard.length) hard = S.weakKeys(P, 4);
+  hard = hard.filter(c => c !== ' ');
+  const known = P.step < S.STAGES.length ? S.cumKeys(P.step) : 'abcdefghijklmnopqrstuvwxyz';
+  let easy = [...known].filter(c => /[a-z]/.test(c) && !hard.includes(c));
+  if (!easy.length) easy = hard.length ? hard : ['f', 'j'];
+  let words = S.arcadeWords(P, hard);
+  if (words.length < 6) { const pool = [...hard, ...easy]; words = Array.from({ length: 20 }, () => [0, 1, 2].map(() => pool[(Math.random() * pool.length) | 0]).join('')); } // too few real words yet
+  $('arcTitle').textContent = `${Arcade.GAMES[kind][0]} ${Arcade.GAMES[kind][1]}`;
+  $('arcBest').textContent = `Your best: ${P.arc?.[kind] | 0}` + (hard.length ? `   ·   your tricky keys: ${hard.map(c => c.toUpperCase()).join(' ')}` : '');
+  $('arcade').classList.remove('hidden'); held.clear();
+  Arcade.start(kind, $('arc'), {
+    hard, easy, words, beep,
+    onKey: (c, ok) => S.recordKey(P, c, ok, 0),
+    onEnd: (k, score) => { P.arc ||= {}; P.arc[k] = Math.max(P.arc[k] | 0, score); S.saveProfile(P); return P.arc[k]; },
+  });
+}
+function closeArcade() { Arcade.stop(); $('arcade').classList.add('hidden'); S.saveProfile(P); }
+
 const homeAtDoor = () => inside.room === 0 && inside.x > 0.9; // the front door is in the first room
 const HOME_ROOMS = ['front room', 'back room'];
 /** Enter, in the house: put down what is carried, pick up what is near, or leave by the door. */
@@ -1520,13 +1545,16 @@ function homeEnter() {
     P.home.push({ id, e: propOf(id).e, x: +inside.x.toFixed(3), y: +inside.y.toFixed(3), r: inside.room });
     inside.keeping = id; net.toHost('keep', { id }); sfx.load(); S.saveProfile(P);
   } else if (it) { net.toHost('take', { id: it.id, out: true }); sfx.key(); }
+  else if (inside.nearArc >= 0) openArcade(inside.nearArc);
 }
 function homeHint() {
   const id = myCarry(), it = inside.nearItem;
   return (homeAtDoor() ? (id ? `Press Enter to go outside with ${propOf(id).e}.` : 'Press Enter to go back outside.')
     : id ? `Press Enter to put ${propOf(id).e} down here.`
       : it ? `Press Enter to pick up ${it.e}.`
-        : P.home.length ? `Walk to a thing to move it. The ${HOME_ROOMS[1 - inside.room]} is through the doorway on the ${inside.room ? 'right' : 'left'}.` : 'Your house is empty. Go out, pick something up with Enter, and carry it in.') + '  (Q to go outside)';
+        : inside.nearArc >= 0 ? `🕹️ Press Enter to play ${Arcade.GAMES[ARCADES[inside.nearArc]][1]}.`
+        : inside.room ? 'Walk up to an arcade machine and press Enter to play. The front room is through the doorway on the right.'
+          : P.home.length ? 'Walk to a thing to move it. The arcade is in the back room, through the doorway on the left.' : 'Your house is empty: carry things in from the city. The arcade is in the back room, through the doorway on the left.') + '  (Q to go outside)';
 }
 
 /** Rooms the player walks around in: furnishing, and fires or leaks. */
@@ -1622,7 +1650,7 @@ function tally(p, clean, errs, secs) {
 
 /** What could be worked on from where the player stands. Nothing starts until they press Enter. */
 function context() {
-  if (inside && inside.m.game === 'home') { inside.nearItem = myCarry() ? null : homeItemNear(); return { base: null, job: null, zone: -1 }; }
+  if (inside && inside.m.game === 'home') { inside.nearItem = myCarry() ? null : homeItemNear(); inside.nearArc = myCarry() || inside.nearItem ? -1 : arcadeNear(); return { base: null, job: null, zone: -1 }; }
   if (inside) {
     const j = inside.job && st.jobs.find(x => x.id === inside.job);
     if (inside.job && !j) inside.job = 0; // solved: the room goes back to normal
@@ -2069,7 +2097,7 @@ function frame(now) {
     const mates = matesHere(now); // others in this same building, doing the same thing
     const colorOf = o => COLORS[o.color % COLORS.length];
     const drawMate = (o, x, y) => drawPlayer(ctx, { ...o, boat: false }, x, y, now / 1000);
-    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), home: P.home, nearItem: inside.nearItem, carry: me.carry, roomNo: inside.room | 0, fxAge: (now - (inside.fxAt || 0)) / 1000 });
+    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), home: P.home, nearItem: inside.nearItem, carry: me.carry, roomNo: inside.room | 0, nearArc: inside.nearArc, arcades: ARCADES.map((k, i) => ({ x: ARC_X[i], icon: Arcade.GAMES[k][0], name: Arcade.GAMES[k][1], color: Arcade.GAMES[k][2] })), fxAge: (now - (inside.fxAt || 0)) / 1000 });
     else drawInterior(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, placed: inside.placed, pop: inside.pop, x: inside.x, y: inside.y, near: inside.near, talk: inside.talk, wig: inside.wig, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, last: inside.last, colorOf, perm: inside.perm, peek: inside.peek });
     updateHud(now);
     return;
@@ -2090,6 +2118,10 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   if (mode === 'start' || mode === 'lobby') return;
   const ch = charOf(e);
+  if (Arcade.on()) { // an arcade game has the keyboard
+    if (e.key === 'Tab') closeArcade(); else if (e.key === 'Enter') Arcade.enter(); else if (ch) Arcade.key(ch);
+    e.preventDefault(); return;
+  }
   if (LT.on) { // a letter being written has the keyboard
     if (e.key === 'Tab') { closeLetter(false); e.preventDefault(); } else if (ch) { e.preventDefault(); typeChar(ch); }
     return;

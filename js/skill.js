@@ -390,6 +390,13 @@ export function lessonPrompt(p) {
   return res;
 }
 
+/** Short words for the arcade, most of them using one of the keys in `hard`. */
+export function arcadeWords(p, hard) {
+  const ws = wordsUpTo(p.step).filter(w => !w.includes(' ') && w.length >= 3 && w.length <= 6);
+  const hot = ws.filter(w => hard.some(c => w.includes(c)));
+  return [...(hot.length >= 12 ? hot : ws)].sort(() => Math.random() - 0.5).slice(0, 40);
+}
+
 // ---------- letters ----------
 /**
  * One line of a letter: a real phrase or sentence whenever this player's keys

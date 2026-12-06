@@ -594,8 +594,17 @@ function drawHome(ctx, v, F) {
   ctx.fillStyle = back ? '#f3e7d3' : '#dfe8f3'; ctx.beginPath(); ctx.roundRect(dx + 3, R.floorY - 91, 38, 94, [18, 18, 0, 0]); ctx.fill();
   emoji(ctx, back ? '➡️' : '⬅️', dx + 22, R.floorY - 112 + Math.sin(t * 4) * 3, 18);
   if (!back) emoji(ctx, '🚪', R.fx(0.95), R.floorY - 34, 60);
+  if (back) v.arcades.forEach((a, i) => { // the arcade machines along the back wall
+    const x = R.fx(a.x), y = R.floorY + 14, near = v.nearArc === i;
+    if (near) { ctx.fillStyle = '#fff6a8cc'; ctx.beginPath(); ctx.ellipse(x, y + 4, 44, 12, 0, 0, 7); ctx.fill(); }
+    ctx.fillStyle = a.color; ctx.beginPath(); ctx.roundRect(x - 32, y - 118, 64, 120, [12, 12, 4, 4]); ctx.fill();
+    ctx.fillStyle = '#1b1530'; ctx.beginPath(); ctx.roundRect(x - 24, y - 108, 48, 44, 6); ctx.fill();
+    emoji(ctx, a.icon, x, y - 86 + (near ? Math.sin(t * 8) * 2 : 0), 28);
+    emoji(ctx, '🕹️', x, y - 40, 24);
+    label(ctx, a.name, x, y - 132, 13, '#000a');
+  });
   const here = v.home.filter(it => (it.r | 0) === v.roomNo);
-  if (!v.home.length && !v.carry) label(ctx, 'Carry things in from the city and put them where you like.', F.x0 + F.W / 2, R.floorY - 30, 17, '#0008');
+  if (!back && !v.home.length && !v.carry) label(ctx, 'Carry things in from the city and put them where you like.', F.x0 + F.W / 2, R.floorY - 30, 17, '#0008');
   const all = [...here.map(it => ({ y: it.y, f: () => {
     const x = R.fx(it.x), y = R.fy(it.y), near = v.nearItem === it;
     if (near) { ctx.fillStyle = '#fff6a8cc'; ctx.beginPath(); ctx.ellipse(x, y, 34, 12, 0, 0, 7); ctx.fill(); ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 3; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -t * 20; ctx.stroke(); ctx.setLineDash([]); }
