@@ -158,7 +158,7 @@ function drawZone(ctx, x, y, on, t) {
 export function drawPlayer(ctx, p, x, y, t) {
   if (p.away) { // their tab is in the background: grey and faded until they come back
     ctx.save(); ctx.globalAlpha = 0.5; if ('filter' in ctx) ctx.filter = 'grayscale(1)';
-    drawPlayer(ctx, { ...p, away: false, awayTag: true, walk: false, prog: 0, stumble: 0 }, x, y, t);
+    drawPlayer(ctx, { ...p, away: false, awayTag: true, walk: false, prog: 0, stumble: 0, typing: '' }, x, y, t);
     ctx.restore();
     return;
   }
@@ -206,6 +206,19 @@ export function drawPlayer(ctx, p, x, y, t) {
   const tw = ctx.measureText(label).width + 12;
   ctx.fillStyle = p.me ? '#2b2340' : '#2b2340aa'; rr(ctx, x - tw / 2, y + 8, tw, 18, 9); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.fillText(label, x, y + 18);
+  if (p.typing) { // what another player is typing: done letters green, the one they are on marked
+    ctx.font = '700 15px ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+    const chars = [...p.typing], cw = ctx.measureText('m').width, w = chars.length * cw + 16, by = y - 122 - (ride ? 10 : 0), x0 = x - w / 2 + 8;
+    ctx.fillStyle = '#fffaf0ee'; rr(ctx, x - w / 2, by - 12, w, 24, 8); ctx.fill();
+    ctx.strokeStyle = '#0002'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.textAlign = 'left';
+    chars.forEach((c, i) => {
+      if (i === p.tpos) { ctx.fillStyle = '#ffe08a'; ctx.fillRect(x0 + i * cw - 1, by - 9, cw + 2, 18); }
+      ctx.fillStyle = i < p.tpos ? '#2fae66' : i === p.tpos ? '#2b2340' : '#8a8298';
+      ctx.fillText(c === ' ' && i === p.tpos ? '␣' : c, x0 + i * cw, by + 1);
+    });
+    ctx.textAlign = 'center';
+  }
 }
 
 /** A city problem: fire, leak, stuck kitten, or brick thief. */

@@ -1071,6 +1071,7 @@ const handlers = {
       o.in = o.inside && typeof data[6] === 'string' ? data[6].slice(0, 12) : ''; o.tix = +data[7] || 0; o.tiy = +data[8] || 0;
       o.want = o.in && Number.isInteger(data[9]) ? data[9] : -1; o.scene = typeof data[10] === 'string' ? data[10].slice(0, 8) : '';
       o.seenStr = o.scene === 'maze' && typeof data[11] === 'string' ? data[11].slice(0, 48) : ''; // what they have explored of a maze
+      o.typing = typeof data[12] === 'string' ? data[12].slice(0, 20) : ''; o.tpos = Math.max(0, data[13] | 0); // what they are typing, and how far along
       if (o.in !== was || o.scene !== wasScene) { o.ix = o.tix; o.iy = o.tiy; }
       if (!o.seen) { o.x = o.tx; o.y = o.ty; o.seen = true; }
       o.at = performance.now();
@@ -1347,6 +1348,13 @@ function whereInside() {
 function sendPos() {
   if (!net || !net.peers.size) return;
   const m = [Math.round(me.x), Math.round(me.y), Math.round(me.prog * 100), (me.walk ? 1 : 0) | (me.stumble > 0.4 ? 2 : 0) | (me.boat ? 4 : 0) | (inside ? 8 : 0) | (document.hidden ? 16 : 0), me.face, me.act, ...(inside ? [...whereInside(), claim(), scene(), scene() === 'maze' ? G.packSeen(inside.g) : ''] : [])];
+  // what this player is typing, for the others to see over their head: a window of the text around the letter they are on
+  const word = T.p ? T.p.text : CH.opts && CH.buf ? CH.opts.find(o => o.text && o.text.startsWith(CH.buf))?.text : '', at = T.p ? T.pos : CH.buf.length;
+  if (word && !DR.on && !LT.on) {
+    const from = word.length <= 18 ? 0 : Math.min(word.length - 16, Math.max(0, at - 7));
+    m[12] = (from ? '…' : '') + word.slice(from, from + 16 + (word.length <= 18 ? 2 : 0)) + (from + 16 < word.length && word.length > 18 ? '…' : '');
+    m[13] = at - from + (from ? 1 : 0);
+  }
   const k = m.join(), now = performance.now();
   if (now - lastMe > 8000) { lastMe = now; net.broadcast('me', profileMsg()); } // names reach anyone who missed the first hello
   if (k === lastPos && now - lastPosAt < 1000) return;
