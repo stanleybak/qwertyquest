@@ -7,6 +7,7 @@ import { missionFor, drawInterior, nearSpot, isFinale, setMix } from './missions
 import { draw, drawPlayer, COLORS } from './render.js';
 import * as G from './games.js';
 import DATA from './content-data.js';
+import LETTERS from './letters.js';
 import VERSION from './version.js';
 
 const $ = id => document.getElementById(id);
@@ -836,9 +837,16 @@ function letterTarget() {
   const n = (P.rh || 0) + (P.rm || 0), recent = n > 40 ? P.rh / n : 0.9;
   return Math.round(Math.max(0.6, Math.min(0.9, recent)) * 100);
 }
-function letterLines() {
-  const want = P.step < 5 ? 2 : 3, out = []; // short: three letters make one errand
-  for (let k = 0; out.length < want && k < 200; k++) {
+/** The lines of a letter to the neighbor in building `id`: about them and their building wherever the player's keys allow it. */
+function letterLines(id) {
+  const want = P.step < 5 ? 2 : 3; // short: three letters make one errand
+  const known = P.step < S.STAGES.length ? new Set(S.cumKeys(P.step) + ' ') : null; // null: every key, capitals and punctuation too
+  const fits = t => !known || [...t].every(c => known.has(c));
+  const dress = t => (known ? t : (t[0].toUpperCase() + t.slice(1)).replace(/\bi\b/g, 'I') + (/^(can|do|did|is|how|may|what)\b/.test(t) ? '?' : '.'));
+  const some = list => (list || []).filter(fits).sort(() => Math.random() - 0.5);
+  // lines about this neighbor first, then one that suits any letter, like a sign-off
+  const mine = some(LETTERS[missionAt(id).id]).slice(0, want - 1), out = [...mine, ...some(LETTERS.any)].slice(0, want).map(t => ({ text: dress(t) }));
+  for (let k = 0; out.length < want && k < 200; k++) { // not enough that this player can type yet: ordinary phrases fill in
     const p = S.letterLine(P);
     if (!out.some(o => o.text === p.text)) out.push(p);
   }
@@ -865,7 +873,7 @@ function offerLetter(id, leg = 1, from = null) {
 }
 function startLetter(id, leg = 1, from = null) {
   const m = missionAt(id);
-  Object.assign(LT, { on: true, id, leg, from, lines: letterLines(), i: 0, chars: 0, miss: 0, secs: 0, need: letterTarget() });
+  Object.assign(LT, { on: true, id, leg, from, lines: letterLines(id), i: 0, chars: 0, miss: 0, secs: 0, need: letterTarget() });
   $('letterTitle').textContent = `💌 Dear ${m.who},`;
   $('letterEnd').classList.add('hidden'); $('letterRun').classList.remove('hidden');
   $('letter').classList.remove('hidden');
