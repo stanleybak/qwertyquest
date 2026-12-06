@@ -255,6 +255,13 @@ export class Host {
    * player's own house. out: it is being taken back out of a house.
    */
   carry(from, kind, m) {
+    if (kind === 'mine') { // a player arriving says which things are in their house, so none of them also stands outside
+      for (const x of (m && Array.isArray(m.ids) ? m.ids : []).slice(0, 80)) {
+        const q = typeof x === 'string' && /^\d{1,4}:\d{1,2}$/.test(x) && parseInt(x) <= this.st.d ? propOf(x) : null;
+        if (q && !q.fixed && !this.st.held[x]) this.st.props[x] = 0;
+      }
+      return;
+    }
     const st = this.st, id = m && typeof m.id === 'string' ? m.id : '', p = /^\d{1,4}:\d{1,2}$/.test(id) && parseInt(id) <= st.d ? propOf(id) : null;
     if (!p || p.fixed) return;
     if (kind === 'take') {

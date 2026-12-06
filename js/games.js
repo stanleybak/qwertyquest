@@ -580,15 +580,23 @@ function drawTeam(ctx, v, F) {
   if (on && tm.fx.by && tm.fx.amt >= 2 && v.fxAge < 1.6 && tm.fx.note !== 'sync') label(ctx, `💪 ${nameOf(tm.fx.by)} +${tm.fx.amt}!`, mid, R.floorY - 14, 24, '#2a7a4b');
 }
 
-/** A player's own house: an empty room for the things they carry in. */
+/** A player's own house: two rooms for the things they carry in, joined by a doorway. */
 function drawHome(ctx, v, F) {
-  const { t } = v, R = room(ctx, F, v.m);
-  title(ctx, F, 'YOUR HOUSE');
+  const { t } = v, back = v.roomNo === 1;
+  const R = room(ctx, F, back ? { wall: '#dfe8f3', floor: '#9fb3c8' } : v.m);
+  title(ctx, F, back ? 'YOUR HOUSE: BACK ROOM' : 'YOUR HOUSE: FRONT ROOM');
   ctx.fillStyle = '#bfe6ff'; ctx.fillRect(F.x0 + F.W * 0.42, F.y0 + 40, 100, 70);
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.strokeRect(F.x0 + F.W * 0.42, F.y0 + 40, 100, 70);
-  emoji(ctx, '🚪', R.fx(0.95), R.floorY - 34, 60);
+  if (back) emoji(ctx, '🌙', F.x0 + F.W * 0.42 + 50, F.y0 + 76, 30);
+  // the doorway to the other room: on the left of the front room, on the right of the back room
+  const dx = back ? F.x0 + F.W - 54 : F.x0 + 10;
+  ctx.fillStyle = '#5b4632'; ctx.beginPath(); ctx.roundRect(dx - 3, R.floorY - 97, 50, 100, [22, 22, 0, 0]); ctx.fill();
+  ctx.fillStyle = back ? '#f3e7d3' : '#dfe8f3'; ctx.beginPath(); ctx.roundRect(dx + 3, R.floorY - 91, 38, 94, [18, 18, 0, 0]); ctx.fill();
+  emoji(ctx, back ? '➡️' : '⬅️', dx + 22, R.floorY - 112 + Math.sin(t * 4) * 3, 18);
+  if (!back) emoji(ctx, '🚪', R.fx(0.95), R.floorY - 34, 60);
+  const here = v.home.filter(it => (it.r | 0) === v.roomNo);
   if (!v.home.length && !v.carry) label(ctx, 'Carry things in from the city and put them where you like.', F.x0 + F.W / 2, R.floorY - 30, 17, '#0008');
-  const all = [...v.home.map(it => ({ y: it.y, f: () => {
+  const all = [...here.map(it => ({ y: it.y, f: () => {
     const x = R.fx(it.x), y = R.fy(it.y), near = v.nearItem === it;
     if (near) { ctx.fillStyle = '#fff6a8cc'; ctx.beginPath(); ctx.ellipse(x, y, 34, 12, 0, 0, 7); ctx.fill(); ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 3; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -t * 20; ctx.stroke(); ctx.setLineDash([]); }
     emoji(ctx, it.e, x, y - 22 - (near ? Math.abs(Math.sin(t * 5)) * 5 : 0), 48);

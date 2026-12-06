@@ -1092,7 +1092,7 @@ const handlers = {
     else if (kind === 'hold') host.hold(data);
     else if (kind === 'vote') host.vote(from, data);
     else if (kind === 'team') host.teamAct(from, data);
-    else if (kind === 'take' || kind === 'drop' || kind === 'keep') host.carry(from, kind, data);
+    else if (kind === 'take' || kind === 'drop' || kind === 'keep' || kind === 'mine') host.carry(from, kind, data);
     else if (kind === 'give') host.give(from, data);
     else if (kind === 'grab') {
       const it = host.grab(from, data || {});
@@ -1300,6 +1300,7 @@ function enterCity() {
   if (at && at.w === net.world.id && Number.isFinite(at.x) && Number.isFinite(at.y) && walkable(at.x, at.y, st.d)) { me.x = at.x; me.y = at.y; me.face = at.f < 0 ? -1 : 1; }
   else { me.x = D.cx + (Math.random() - 0.5) * 300; me.y = D.cy + 45; }
   cam.x = me.x; cam.y = me.y;
+  if (P.home.length) net.toHost('mine', { ids: P.home.map(it => it.id) });
   backInside(at);
   if (!roomId) toast('Could not reach the network. Playing solo for now.');
   else toast(`Welcome to ${net.world.name}!`, 'gold');
@@ -1309,7 +1310,10 @@ function enterCity() {
   if (timersOn) return;
   timersOn = true;
   setInterval(hostTick, 250);
-  setInterval(() => { const sum = st.total + Object.values(st.rooms || {}).reduce((a, b) => a + b, 0); if (net.world && sum !== savedTotal) { savedTotal = sum; saveWorld(net.world, st); } saveAll(); }, 4000);
+  // The city is saved whenever anything in it changed: bricks, neighbors helped, or things moved or taken indoors.
+  const cityMark = () => st.total + Object.values(st.rooms || {}).reduce((a, b) => a + b, 0) + JSON.stringify(st.props || {});
+  setInterval(() => { const sum = cityMark(); if (net.world && sum !== savedTotal) { savedTotal = sum; saveWorld(net.world, st); } saveAll(); }, 4000);
+  addEventListener('pagehide', () => { if (net.world) saveWorld(net.world, st); });
   addEventListener('pagehide', saveAll);
   setInterval(sendPos, 100);
   requestAnimationFrame(frame);
@@ -1497,22 +1501,23 @@ function propNear() {
   return best;
 }
 function enterHome() {
-  inside = { id: HOME_ID, m: HOME_M, placed: 6, mask: 63, want: -1, last: -1, fin: true, pop: 1, x: 0.88, y: 0.4, talk: 0, wig: null, near: null, job: 0, out: new Set(), nearF: -1, g: { path: [], labels: {} }, perm: null, peek: 0, keeping: '' };
+  inside = { id: HOME_ID, m: HOME_M, placed: 6, mask: 63, want: -1, last: -1, fin: true, pop: 1, x: 0.88, y: 0.4, talk: 0, wig: null, near: null, job: 0, out: new Set(), nearF: -1, g: { path: [], labels: {} }, perm: null, peek: 0, keeping: '', room: 0 };
   auto = null; held.clear(); stopTyping();
 }
 /** The thing in the house the player is standing by. */
 function homeItemNear() {
   let best = null, bd = 62;
-  for (const it of P.home) { const d = Math.hypot((it.x - inside.x) * 820, (it.y - inside.y) * 130); if (d < bd) { bd = d; best = it; } }
+  for (const it of P.home) { if ((it.r | 0) !== inside.room) continue; const d = Math.hypot((it.x - inside.x) * 820, (it.y - inside.y) * 130); if (d < bd) { bd = d; best = it; } }
   return best;
 }
-const homeAtDoor = () => inside.x > 0.9;
+const homeAtDoor = () => inside.room === 0 && inside.x > 0.9; // the front door is in the first room
+const HOME_ROOMS = ['front room', 'back room'];
 /** Enter, in the house: put down what is carried, pick up what is near, or leave by the door. */
 function homeEnter() {
   const id = myCarry(), it = inside.nearItem;
   if (homeAtDoor()) return leaveBuilding();
   if (id) {
-    P.home.push({ id, e: propOf(id).e, x: +inside.x.toFixed(3), y: +inside.y.toFixed(3) });
+    P.home.push({ id, e: propOf(id).e, x: +inside.x.toFixed(3), y: +inside.y.toFixed(3), r: inside.room });
     inside.keeping = id; net.toHost('keep', { id }); sfx.load(); S.saveProfile(P);
   } else if (it) { net.toHost('take', { id: it.id, out: true }); sfx.key(); }
 }
@@ -1521,7 +1526,7 @@ function homeHint() {
   return (homeAtDoor() ? (id ? `Press Enter to go outside with ${propOf(id).e}.` : 'Press Enter to go back outside.')
     : id ? `Press Enter to put ${propOf(id).e} down here.`
       : it ? `Press Enter to pick up ${it.e}.`
-        : P.home.length ? 'Walk to a thing to move it, or to the door to leave.' : 'Your house is empty. Go out, pick something up with Enter, and carry it in.') + '  (Q to go outside)';
+        : P.home.length ? `Walk to a thing to move it. The ${HOME_ROOMS[1 - inside.room]} is through the doorway on the ${inside.room ? 'right' : 'left'}.` : 'Your house is empty. Go out, pick something up with Enter, and carry it in.') + '  (Q to go outside)';
 }
 
 /** Rooms the player walks around in: furnishing, and fires or leaks. */
@@ -1958,6 +1963,10 @@ function frame(now) {
     }
     const ix = walk ? (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0) : 0, iy = walk ? (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0) : 0;
     inside.x = Math.min(0.97, Math.max(0.04, inside.x + ix * 0.4 * dt));
+    if (inside.m.game === 'home') { // walking through the doorway leads to the other room
+      if (inside.room === 0 && inside.x <= 0.045 && ix < 0) { inside.room = 1; inside.x = 0.9; }
+      else if (inside.room === 1 && inside.x >= 0.965 && ix > 0) { inside.room = 0; inside.x = 0.1; }
+    }
     inside.y = Math.min(1, Math.max(0, inside.y + iy * 1.3 * dt));
     if (ix) me.face = ix;
     inside.walk = !!(ix || iy);
@@ -2060,7 +2069,7 @@ function frame(now) {
     const mates = matesHere(now); // others in this same building, doing the same thing
     const colorOf = o => COLORS[o.color % COLORS.length];
     const drawMate = (o, x, y) => drawPlayer(ctx, { ...o, boat: false }, x, y, now / 1000);
-    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), home: P.home, nearItem: inside.nearItem, carry: me.carry, fxAge: (now - (inside.fxAt || 0)) / 1000 });
+    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), home: P.home, nearItem: inside.nearItem, carry: me.carry, roomNo: inside.room | 0, fxAge: (now - (inside.fxAt || 0)) / 1000 });
     else drawInterior(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, placed: inside.placed, pop: inside.pop, x: inside.x, y: inside.y, near: inside.near, talk: inside.talk, wig: inside.wig, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, last: inside.last, colorOf, perm: inside.perm, peek: inside.peek });
     updateHud(now);
     return;
