@@ -112,7 +112,7 @@ function floatText(text, x, y, color, size) { fx.push({ text, x, y, vx: 0, vy: -
 function confetti(x, y, n = 40) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * 7, v = 80 + Math.random() * 220;
-    fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 160, g: 420, life: 0.8 + Math.random() * 0.8, color: COLORS[i % COLORS.length] });
+    fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 160, g: 420, life: 0.8 + Math.random() * 0.8, color: COLORS[i % 8] });
   }
 }
 

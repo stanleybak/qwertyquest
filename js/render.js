@@ -1,7 +1,7 @@
 // Canvas drawing. Pure view code: reads state, never changes it.
 import { district, CELL_W, CELL_H, ZONE_R, JOBS } from './world.js';
 
-export const COLORS = ['#ff6b6b', '#ff9f43', '#feca57', '#1dd1a1', '#48dbfb', '#5f7cff', '#c56cf0', '#ff78c4'];
+export const COLORS = ['#ff6b6b', '#ff9f43', '#feca57', '#1dd1a1', '#48dbfb', '#5f7cff', '#c56cf0', '#ff78c4', '#25222d'];
 const ITEM_EMOJI = ['🛡️', '🏗️', '👟'];
 const FLOOR_H = 28;
 // How each kind of neighborhood looks: ground while building, ground when finished, road, river.
