@@ -1535,12 +1535,20 @@ function openArcade(i) {
 }
 function closeArcade() { Arcade.stop(); $('arcade').classList.add('hidden'); S.saveProfile(P); }
 
+/** The trash can stands by the back wall of the front room. */
+const TRASH_X = 0.17;
+const trashNear = () => inside.room === 0 && inside.y < 0.4 && Math.abs(inside.x - TRASH_X) < 0.07;
 const homeAtDoor = () => inside.room === 0 && inside.x > 0.9; // the front door is in the first room
 const HOME_ROOMS = ['front room', 'back room'];
 /** Enter, in the house: put down what is carried, pick up what is near, or leave by the door. */
 function homeEnter() {
   const id = myCarry(), it = inside.nearItem;
   if (homeAtDoor()) return leaveBuilding();
+  if (id && trashNear()) { // thrown away: it is gone for good
+    inside.keeping = id; net.toHost('keep', { id }); beep(180, 0.18, 'triangle', 0.07); beep(120, 0.2, 'triangle', 0.07, 0.12);
+    toast(`🗑️ You threw ${propOf(id).e} away.`);
+    return;
+  }
   if (id) {
     P.home.push({ id, e: propOf(id).e, x: +inside.x.toFixed(3), y: +inside.y.toFixed(3), r: inside.room });
     inside.keeping = id; net.toHost('keep', { id }); sfx.load(); S.saveProfile(P);
@@ -1550,7 +1558,9 @@ function homeEnter() {
 function homeHint() {
   const id = myCarry(), it = inside.nearItem;
   return (homeAtDoor() ? (id ? `Press Enter to go outside with ${propOf(id).e}.` : 'Press Enter to go back outside.')
+    : id && trashNear() ? `🗑️ Press Enter to throw ${propOf(id).e} away. It will be gone for good.`
     : id ? `Press Enter to put ${propOf(id).e} down here.`
+      : inside.room === 0 && trashNear() ? '🗑️ The trash can. Carry a thing here to throw it away.'
       : it ? `Press Enter to pick up ${it.e}.`
         : inside.nearArc >= 0 ? `🕹️ Press Enter to play ${Arcade.GAMES[ARCADES[inside.nearArc]][1]}.`
         : inside.room ? 'Walk up to an arcade machine and press Enter to play. The front room is through the doorway on the right.'
@@ -2097,7 +2107,7 @@ function frame(now) {
     const mates = matesHere(now); // others in this same building, doing the same thing
     const colorOf = o => COLORS[o.color % COLORS.length];
     const drawMate = (o, x, y) => drawPlayer(ctx, { ...o, boat: false }, x, y, now / 1000);
-    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), home: P.home, nearItem: inside.nearItem, carry: me.carry, roomNo: inside.room | 0, nearArc: inside.nearArc, arcades: ARCADES.map((k, i) => ({ x: ARC_X[i], icon: Arcade.GAMES[k][0], name: Arcade.GAMES[k][1], color: Arcade.GAMES[k][2] })), fxAge: (now - (inside.fxAt || 0)) / 1000 });
+    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), home: P.home, nearItem: inside.nearItem, carry: me.carry, roomNo: inside.room | 0, trashX: TRASH_X, trashNear: trashNear(), nearArc: inside.nearArc, arcades: ARCADES.map((k, i) => ({ x: ARC_X[i], icon: Arcade.GAMES[k][0], name: Arcade.GAMES[k][1], color: Arcade.GAMES[k][2] })), fxAge: (now - (inside.fxAt || 0)) / 1000 });
     else drawInterior(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, placed: inside.placed, pop: inside.pop, x: inside.x, y: inside.y, near: inside.near, talk: inside.talk, wig: inside.wig, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, last: inside.last, colorOf, perm: inside.perm, peek: inside.peek });
     updateHud(now);
     return;

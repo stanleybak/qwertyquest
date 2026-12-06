@@ -594,6 +594,11 @@ function drawHome(ctx, v, F) {
   ctx.fillStyle = back ? '#f3e7d3' : '#dfe8f3'; ctx.beginPath(); ctx.roundRect(dx + 3, R.floorY - 91, 38, 94, [18, 18, 0, 0]); ctx.fill();
   emoji(ctx, back ? '➡️' : '⬅️', dx + 22, R.floorY - 112 + Math.sin(t * 4) * 3, 18);
   if (!back) emoji(ctx, '🚪', R.fx(0.95), R.floorY - 34, 60);
+  if (!back) { // the trash can
+    const x = R.fx(v.trashX), y = R.floorY + 12;
+    if (v.trashNear) { ctx.fillStyle = '#fff6a8cc'; ctx.beginPath(); ctx.ellipse(x, y + 2, 34, 11, 0, 0, 7); ctx.fill(); }
+    emoji(ctx, '🗑️', x, y - 24 + (v.trashNear && v.carry ? Math.sin(t * 8) * 3 : 0), 48);
+  }
   if (back) v.arcades.forEach((a, i) => { // the arcade machines along the back wall
     const x = R.fx(a.x), y = R.floorY + 14, near = v.nearArc === i;
     if (near) { ctx.fillStyle = '#fff6a8cc'; ctx.beginPath(); ctx.ellipse(x, y + 4, 44, 12, 0, 0, 7); ctx.fill(); }
