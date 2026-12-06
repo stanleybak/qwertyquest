@@ -188,7 +188,7 @@ export function drawPlayer(ctx, p, x, y, t) {
   else { ctx.beginPath(); ctx.arc(-5 + ex, -52, 2, 0, 7); ctx.arc(5 + ex, -52, 2, 0, 7); ctx.fill(); }
   ctx.beginPath(); ctx.arc(ex, -46, 4, 0.1 * Math.PI, 0.9 * Math.PI); ctx.lineWidth = 1.5; ctx.strokeStyle = '#2b2340'; ctx.stroke();
   // hat
-  if (p.hat === '🥷') emoji(ctx, p.hat, 0, -50, 31); // a mask covers the face
+  if (p.hat === '🥷' || p.hat === '🤠') emoji(ctx, p.hat, 0, p.hat === '🤠' ? -54 : -50, 31); // these two are whole faces: they go over the face, not on top of the head
   else if (p.hat) emoji(ctx, p.hat, 0, -66, 24);
   else { ctx.fillStyle = '#ffcc00'; ctx.beginPath(); ctx.arc(0, -56, 13, Math.PI, 0); ctx.fill(); ctx.fillRect(-16, -58, 32, 4); }
   const tool = p.act >= 0 && JOBS[p.act] ? JOBS[p.act].tool : p.tool;
