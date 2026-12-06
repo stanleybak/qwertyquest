@@ -347,7 +347,7 @@ function dealChoices() {
   }
   const item = m.items[inside.want];
   if (m.fun === 'boxes' && g.intro < G.boxIntroLen(g)) { $('hint').textContent = 'Watch closely! Where does each thing end up?'; $('prompt').innerHTML = ''; return; } // still shuffling
-  if (m.fun === 'belt' && !opts.length) { $('hint').textContent = `${item} is coming round. Get ready!  (Tab to stop)`; $('prompt').innerHTML = ''; return; } // nothing on the belt just now
+  if (m.fun === 'belt' && !opts.length) { $('hint').textContent = `${item} is coming round. Get ready!  (Tab to quit)`; $('prompt').innerHTML = ''; return; } // nothing on the belt just now
   CH.opts = opts; CH.buf = ''; CH.clean = true; CH.slips = 0;
   // the belt moved while a word was half typed: carry on with it if it is still there
   if (g.keep && opts.some(o => o.text.startsWith(g.keep[0]))) [CH.buf, CH.clean] = g.keep;
@@ -361,7 +361,7 @@ function dealChoices() {
     : m.fun === 'boxes' ? `${m.who} wants ${item} from you. Which box is it in? Type a box's word to look inside.`
     : m.pick === 'color' ? 'Which book matches the color of this shelf tag? Type its word.'
     : spot >= 0 ? 'What goes in this spot? Type its word.'
-    : `${m.who} wants ${m.items[inside.want]} from you. Type its word.`) + '  (Tab to stop)';
+    : `${m.who} wants ${m.items[inside.want]} from you. Type its word.`) + '  (Tab to quit)';
   paintChoices();
 }
 function paintChoices() {
@@ -400,7 +400,7 @@ function typeChoice(ch) {
   else { CH.clean = false; P.streak = 0; }
   if (++CH.slips >= 2) { // two slips in one word: back to its first letter
     CH.buf = ''; CH.slips = 0; CH.clean = true;
-    $('hint').textContent = 'Two slips: start that word again, nice and steady.  (Tab to stop)';
+    $('hint').textContent = 'Two slips: start that word again, nice and steady.  (Tab to quit)';
   }
   paintChoices();
   const box = $('panel'); box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
@@ -423,7 +423,7 @@ function chose(o) {
     const right = G.quizRight(m, g, inside.placed);
     if (o.id !== right) {
       g.note = G.quizMiss(m, g, o.id, right); // stays on screen with the next deal
-      $('hint').textContent = g.note + '  (Tab to stop)';
+      $('hint').textContent = g.note + '  (Tab to quit)';
       beep(220, 0.14, 'triangle', 0.06);
       if (m.fun === 'dig' || m.fun === 'tune') { CH.opts = null; $('prompt').innerHTML = ''; } else paintChoices(); // deal again: a spot is gone, or the tune plays again
       return;
@@ -432,7 +432,7 @@ function chose(o) {
     if (m.fun === 'tune') beep(G.pitchOf(o.id), 0.3, 'triangle', 0.1);
   }
   if (m.game === 'run' && g.cols[g.col][o.id] === 1) { // ran into something
-    $('hint').textContent = 'Bonk! Something is in that lane. Look for a clear one.  (Tab to stop)';
+    $('hint').textContent = 'Bonk! Something is in that lane. Look for a clear one.  (Tab to quit)';
     me.stumble = 0.6; beep(160, 0.2, 'sawtooth', 0.07);
     if (m.rival && !g.lost) g.vx += 110; // and the other runner gets ahead
     paintChoices();
@@ -440,20 +440,20 @@ function chose(o) {
   }
   if (m.fun === 'boxes' && o.id !== inside.want) { // a look inside: remember what was there
     g.open[o.id] = 3;
-    $('hint').textContent = `Box ${g.spot[o.id] + 1} has ${m.items[o.id]}. Remember that! ${m.who} wants ${m.items[inside.want]} from you.  (Tab to stop)`;
+    $('hint').textContent = `Box ${g.spot[o.id] + 1} has ${m.items[o.id]}. Remember that! ${m.who} wants ${m.items[inside.want]} from you.  (Tab to quit)`;
     beep(520, 0.1, 'triangle', 0.06);
     paintChoices();
     return;
   }
   if (m.game === 'order' && o.id !== inside.want) {
-    $('hint').textContent = `Not that one! ${m.who} wants ${m.items[inside.want]} from you.  (Tab to stop)`;
+    $('hint').textContent = `Not that one! ${m.who} wants ${m.items[inside.want]} from you.  (Tab to quit)`;
     beep(220, 0.14, 'triangle', 0.06);
     paintChoices();
     return;
   }
   const spot = pickSpot();
   if (spot >= 0 && o.id !== inside.perm[spot]) {
-    $('hint').textContent = (m.pick === 'color' ? 'That book is a different color. Look at the tag!' : 'That does not go here. Take another look!') + '  (Tab to stop)';
+    $('hint').textContent = (m.pick === 'color' ? 'That book is a different color. Look at the tag!' : 'That does not go here. Take another look!') + '  (Tab to quit)';
     if (m.pick === 'memory') inside.peek = 2.5; // a quick look at the plan
     beep(220, 0.14, 'triangle', 0.06);
     paintChoices();
@@ -501,7 +501,7 @@ function teamPrompt() {
     const out = (t?.need || []).filter(x => !(t.here || []).includes(x)).map(nm);
     if (T.p) setPrompt(null, els, null);
     CH.opts = null; $('prompt').innerHTML = '';
-    $('hint').textContent = (out.length ? `Waiting for everyone to come in: ${out.join(', ')}.` : 'Getting ready…') + '  (Tab to stop)';
+    $('hint').textContent = (out.length ? `Waiting for everyone to come in: ${out.join(', ')}.` : 'Getting ready…') + '  (Tab to quit)';
     return;
   }
   const w = t.w?.[id] || 1, boost = w >= 1.5 ? ` Your words count ×${w}!` : '';
@@ -516,7 +516,7 @@ function teamPrompt() {
     }
     Object.assign(CH, { opts, buf: '', clean: true, slips: 0 });
     T.errs = new Set(); T.miss = 0; T.shown = performance.now();
-    $('hint').textContent = 'What does the dish still need? Look at the numbers, and type that one\'s word.' + boost + '  (Tab to stop)';
+    $('hint').textContent = 'What does the dish still need? Look at the numbers, and type that one\'s word.' + boost + '  (Tab to quit)';
     paintChoices();
     return;
   }
@@ -528,7 +528,7 @@ function teamPrompt() {
     tally(p, ok, T.errs, secs);
     T.p = null; me.prog = 0;
   });
-  $('hint').textContent = (m.team === 'dragon' && t.hero === id ? '⭐ You are the hero! Your words hit double.' : TEAM_HINT[m.team] || 'Type it!') + boost + '  (Tab to stop)';
+  $('hint').textContent = (m.team === 'dragon' && t.hero === id ? '⭐ You are the hero! Your words hit double.' : TEAM_HINT[m.team] || 'Type it!') + boost + '  (Tab to quit)';
 }
 /** Is this the team building, still shut because the other five neighbors have not all been helped? */
 function finaleShut(id) {
@@ -1714,7 +1714,7 @@ function updatePrompt() {
         : c.base === 'boss' ? 'Throw bricks at the Typo Monster!'
             : p.show ? (p.hint ? `Fix it! It should say: ${p.hint}` : 'Spot the mistake, then type it the right way.')
               : p.perfect ? 'Perfect run: one slip sends you back to the start.'
-                : p.burst ? `Speed burst: can you finish in ${p.burst} seconds?` : 'Type it to deliver bricks.') + '  (Tab to stop)';
+                : p.burst ? `Speed burst: can you finish in ${p.burst} seconds?` : 'Type it to deliver bricks.') + '  (Tab to quit)';
     }
     return c.zone;
   }
@@ -2143,7 +2143,7 @@ addEventListener('keydown', e => {
   if (document.querySelector('.screen:not(.hidden)')) return;
   if (e.key.startsWith('Arrow') && inside && !inside.job && inside.m.game === 'maze') { // back along a corridor already walked: no typing needed
     const d = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(e.key), o = CH.opts?.find(x => x.id === d);
-    if (o?.free) { sfx.key(); mazeGo(d); } else if (o && !CH.buf) $('hint').textContent = 'That way is new: type its word to go there.  (Tab to stop)';
+    if (o?.free) { sfx.key(); mazeGo(d); } else if (o && !CH.buf) $('hint').textContent = 'That way is new: type its word to go there.  (Tab to quit)';
     e.preventDefault(); return;
   }
   if (e.key.startsWith('Arrow')) {

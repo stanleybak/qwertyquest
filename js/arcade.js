@@ -113,7 +113,7 @@ function draw() {
       c.fillStyle = '#1b1530'; c.font = `800 26px ${mono}`; c.textAlign = 'center'; c.fillText(n.c.toUpperCase(), n.x, y + 1);
     });
     c.fillStyle = '#ffffffaa'; c.font = '600 15px system-ui'; c.textAlign = 'center';
-    c.fillText('Press the letter on the first note to play it. Right keys speed the tune up.', W / 2, H - 22);
+    c.fillText('Press the letter on the first note to play it. Right keys speed the tune up.', W / 2, H - 40);
   } else if (A.kind === 'rain') {
     c.fillStyle = '#2c3f66'; c.fillRect(0, H - 30, W, 30);
     for (const d of A.items) {
@@ -130,6 +130,9 @@ function draw() {
       [...b.w].forEach((ch, i) => { c.fillStyle = live && i < A.buf.length ? '#fff' : '#1b1530'; c.fillText(ch, x0 + i * 13.2, b.y + 1); });
     }
   }
+  // always on show: how to get out
+  c.font = '700 14px system-ui'; c.textAlign = 'right'; c.fillStyle = '#ffffffcc';
+  c.fillText('Press Tab to quit', W - 14, H - 14);
   if (A.over) {
     c.fillStyle = '#1b1530dd'; c.fillRect(0, 0, W, H);
     c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = '800 34px system-ui';
@@ -138,7 +141,7 @@ function draw() {
     c.fillText(A.score >= A.best ? '⭐ A new best!' : `Your best: ${A.best}`, W / 2, H / 2 + 6);
     const all = A.hits + A.miss;
     c.fillStyle = '#ffffffcc'; c.font = '600 16px system-ui';
-    c.fillText(`${all ? Math.round(A.hits / all * 100) : 100}% of your keys were right.   Enter: play again.   Tab: leave.`, W / 2, H / 2 + 50);
+    c.fillText(`${all ? Math.round(A.hits / all * 100) : 100}% of your keys were right.   Press Enter to play again, or Tab to quit.`, W / 2, H / 2 + 50);
   }
 }
 function loop(now) {
