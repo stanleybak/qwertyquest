@@ -35,6 +35,23 @@ const DECOR = {
 const LOOSE = ['⚽', '🪑', '🧸', '🪴', '📦', '🎈', '🪣', '🧺', '🎸', '🪁', '📻', '🛼', '🏮', '🪆'];
 /** The thing with this id, e.g. '2:9'. */
 export const propOf = id => { const [i, n] = String(id).split(':').map(Number); return Number.isInteger(i) && i >= 0 && i < 5000 ? district(i).props[n] : undefined; };
+// What each kind of neighborhood sells: [picture, name, price]. The last two of each list are the big, dear ones.
+const SHOP = {
+  town: [['🪴', 'House plant', 5], ['🪑', 'Chair', 6], ['🧸', 'Teddy bear', 7], ['🖼️', 'Picture', 8], ['🛋️', 'Sofa', 14], ['📺', 'Television', 18], ['🛏️', 'Bed', 30], ['🎹', 'Piano', 45]],
+  farm: [['🌻', 'Sunflower', 4], ['🧺', 'Basket', 5], ['🥛', 'Milk churn', 7], ['🐔', 'Hen', 8], ['🌾', 'Hay bale', 6], ['🐑', 'Sheep', 16], ['🚜', 'Toy tractor', 35], ['🐴', 'Pony', 50]],
+  forest: [['🌰', 'Acorn', 3], ['🪵', 'Log seat', 4], ['🍄', 'Mushroom lamp', 6], ['🦉', 'Owl', 12], ['🦊', 'Fox', 15], ['🏕️', 'Tent', 18], ['🛶', 'Canoe', 32], ['🐻', 'Bear', 55]],
+  city: [['💡', 'Lamp', 6], ['☎️', 'Telephone', 7], ['🎧', 'Headphones', 9], ['🛹', 'Skateboard', 10], ['🕰️', 'Clock', 12], ['🖥️', 'Computer', 20], ['🎸', 'Guitar', 30], ['🤖', 'Robot', 60]],
+  beach: [['🐚', 'Shell', 3], ['🩴', 'Flip flops', 4], ['🪣', 'Bucket', 5], ['🦀', 'Crab', 9], ['🏖️', 'Beach chair', 12], ['⚓', 'Anchor', 14], ['🏄', 'Surfboard', 35], ['🐬', 'Dolphin', 65]],
+  snow: [['🧊', 'Ice block', 3], ['🧣', 'Scarf', 4], ['⛄', 'Snowman', 8], ['🛷', 'Sled', 12], ['🎿', 'Skis', 14], ['🐧', 'Penguin', 18], ['🏔️', 'Mountain painting', 28], ['🐻‍❄️', 'Polar bear', 60]],
+};
+/** The shop of neighborhood i: where it stands and its three things for sale. Every third shop has one of the big things. */
+export function shopOf(i) {
+  const D = district(i), list = SHOP[D.env] || SHOP.town, r = mulberry(i * 104729 + 5);
+  const pool = list.slice(0, 6), plain = [];
+  for (let k = 0; k < 3; k++) plain.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+  if (i % 3 === 1) plain[2] = list[6 + (r() < 0.5 ? 0 : 1)];
+  return { x: D.cx + 335, y: D.cy - 4, name: `${D.name} shop`, items: plain.map(([e, name, price]) => ({ e, name, price })).sort((a, b) => a.price - b.price) };
+}
 /** Where every player's own house stands: by the road in the first neighborhood. */
 export const homeSpot = () => { const D = district(0); return { x: D.cx - 335, y: D.cy - 4 }; };
 const HUES = { farm: [0, 28], forest: [18, 28], snow: [185, 50] }; // barns, cabins, icy blues

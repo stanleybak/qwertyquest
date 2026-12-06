@@ -1,7 +1,7 @@
 // QwertyQuest: screens, input, the typing engine, and the frame loop.
 import * as S from './skill.js';
 import { Net, findRoom } from './net.js';
-import { Host, newState, loadWorlds, saveWorld, dropWorld, legacyWorld, roomKeyOf, toMask, district, ZONE_R, JOBS, onRiver, walkable, cellOf, propOf, homeSpot } from './world.js';
+import { Host, newState, loadWorlds, saveWorld, dropWorld, legacyWorld, roomKeyOf, toMask, district, ZONE_R, JOBS, onRiver, walkable, cellOf, propOf, homeSpot, shopOf } from './world.js';
 import * as Voice from './voice.js';
 import { missionFor, drawInterior, nearSpot, isFinale, setMix } from './missions.js';
 import { draw, drawPlayer, COLORS } from './render.js';
@@ -547,12 +547,13 @@ function finishRoom() {
   P.thanks++;
   toast(`❤️ ${inside.m.who} says thank you!`, 'gold');
   sfx.win(); npc(`m_${inside.m.id}_done`); inside.talk = 7;
+  if (inside.m.game === 'team') { P.coins += 6; setTimeout(() => toast('🪙 The whole team earns 6 coins each!', 'gold'), 1200); }
   const g = inside.g, rival = inside.m.rival;
   if (rival && g.raced && !g.lost) { // won the race
     g.lost = true; P.ease = Math.max(0, (P.ease || 0) - 0.1);
     const shield = P.shields < 3;
-    if (shield) P.shields++; else P.crane += 3;
-    setTimeout(() => toast(`🏆 You beat ${rival[1]}! You win a ${shield ? '🛡️ shield' : '🏗️ crane'}.`, 'gold'), 1200);
+    P.coins += 3; if (shield) P.shields++;
+    setTimeout(() => toast(`🏆 You beat ${rival[1]}! You win 🪙 3 coins${shield ? ' and a 🛡️ shield' : ''}.`, 'gold'), 1200);
   }
   S.saveProfile(P);
 }
@@ -702,7 +703,7 @@ function offerDrill() {
   $('drillSub').textContent = `The city is growing! These are the keys that trip you up the most. A little practice makes them easy.`;
   // what finishing it wins: something every time, and wardrobe gear that only practice can earn
   const next = S.ITEMS.filter(i => i.drill && !i.ok(P)).sort((a, b) => a.drill - b.drill)[0], togo = next ? next.drill - P.drills : 0;
-  $('drillPrize').textContent = '🎁 Finish it to win a 🏗️ crane (3 double loads). Earn every ⭐ and you also get a 🛡️ shield'
+  $('drillPrize').textContent = '🎁 Finish it to win 🪙 5 coins. Earn every ⭐ and you also get a 🛡️ shield'
     + (next ? `, and ${togo === 1 ? 'this one unlocks' : `you are ${togo} practices away from`} ${next.e} ${next.name} for your wardrobe.` : '.');
   $('drillIntro').classList.remove('hidden'); $('drillRun').classList.add('hidden');
   $('drill').classList.remove('hidden');
@@ -743,12 +744,12 @@ function endDrill(finished) {
   if (was) { setPrompt(null, drillEls(), null); $('panel').appendChild($('kb')); }
   $('drill').classList.add('hidden');
   if (finished) {
-    // Every star: the whole prize, and it counts toward wardrobe gear. Otherwise a crane for the effort.
+    // Every star: the whole prize, and it counts toward wardrobe gear. Otherwise coins for the effort.
     const all = DR.clean >= DR.total, gift = all && P.shields < 3;
-    P.crane += 3;
+    P.coins += 5;
     if (gift) P.shields++;
     if (all) P.drills++;
-    toast(`💪 Practice done: ${DR.clean} of ${DR.total} stars! ` + (all ? `You win a 🏗️ crane${gift ? ' and a 🛡️ shield' : ''}.` : 'You win a 🏗️ crane. Get every star next time for the full prize.'), 'gold'); sfx.win();
+    toast(`💪 Practice done: ${DR.clean} of ${DR.total} stars! ` + (all ? `You win 🪙 5 coins${gift ? ' and a 🛡️ shield' : ''}.` : 'You win 🪙 5 coins. Get every star next time for the full prize.'), 'gold'); sfx.win();
     if (all) confetti(me.x, me.y - 60, 100);
     for (const it of S.newUnlocks(P)) setTimeout(() => toast(`🎁 New in your wardrobe: ${it.e} ${it.name}`, 'gold'), 1400);
   }
@@ -821,7 +822,7 @@ function offerErrand() {
     d.append(f, m.who, s); box.appendChild(d);
   });
   $('questGo').textContent = 'Let\'s go ▶';
-  $('questPrize').textContent = `🎁 ${mode === 'door' ? 'Reach' : 'Visit'} all ${ids.length} to win a 🏗️ crane (3 double loads) and a 🛡️ shield. Their buildings are marked ${e.icon} on the map.`;
+  $('questPrize').textContent = `🎁 ${mode === 'door' ? 'Reach' : 'Visit'} all ${ids.length} to win 🪙 8 coins and a 🛡️ shield. Their buildings are marked ${e.icon} on the map.`;
   $('questGo').onclick = () => { P.quest = { k, ids, got: [], n: 0 }; S.saveProfile(P); $('quest').classList.add('hidden'); $('questGo').blur(); toast(`${e.icon} ${e.title}: follow the ${e.icon} marks.`, 'gold'); };
   $('questSkip').onclick = () => { S.saveProfile(P); $('quest').classList.add('hidden'); };
   $('quest').classList.remove('hidden');
@@ -866,7 +867,7 @@ function offerLetter(id, leg = 1, from = null) {
   const box = $('questWho'); box.innerHTML = '';
   const d = document.createElement('div'), f = document.createElement('div'); f.className = 'face'; f.textContent = m.face;
   const sm = document.createElement('small'); sm.textContent = m.title; d.append(f, m.who, sm); box.appendChild(d);
-  $('questPrize').textContent = `🎁 Type it ${need}% accurate or better to seal it. Deliver all ${LETTER_LEGS} letters to win a 🏗️ crane (3 double loads) and a 🛡️ shield.`;
+  $('questPrize').textContent = `🎁 Type it ${need}% accurate or better to seal it. Deliver all ${LETTER_LEGS} letters to win 🪙 10 coins and a 🛡️ shield.`;
   $('questGo').textContent = 'Write the letter ▶';
   $('questGo').onclick = () => { $('quest').classList.add('hidden'); $('questGo').blur(); startLetter(id, leg, from); };
   $('questSkip').onclick = () => { P.questAt = P.loads; S.saveProfile(P); $('quest').classList.add('hidden'); };
@@ -930,10 +931,10 @@ function deliverLetter() {
     return offerLetter(next, leg + 1, m);
   }
   const shield = P.shields < 3;
-  P.crane += 3; if (shield) P.shields++;
+  P.coins += 10; if (shield) P.shields++;
   P.errands++; P.letters = (P.letters | 0) + 1; P.quest = null; P.questAt = P.loads;
   inside.talk = 7; confetti(me.x, me.y - 60, 60); sfx.win(); npc(`m_${m.id}_done`);
-  toast(`💌 ${m.who} loved the letter! ${q.wpm} words a minute, ${q.acc}% accurate. All delivered: you win a 🏗️ crane${shield ? ' and a 🛡️ shield' : ''}.`, 'gold');
+  toast(`💌 ${m.who} loved the letter! ${q.wpm} words a minute, ${q.acc}% accurate. All delivered: you win 🪙 10 coins${shield ? ' and a 🛡️ shield' : ''}.`, 'gold');
   for (const it of S.newUnlocks(P)) setTimeout(() => toast(`🎁 New in your wardrobe: ${it.e} ${it.name}`, 'gold'), 1400);
   S.saveProfile(P);
 }
@@ -948,9 +949,9 @@ function errandStep(id) {
   confetti(me.x, me.y - 60, 30); sfx.win();
   if (left) { toast(`${e.icon} ${m.who} ${e.got}. ${left} more to go!`, 'gold'); S.saveProfile(P); return; }
   const shield = P.shields < 3;
-  P.crane += 3; if (shield) P.shields++;
+  P.coins += 8; if (shield) P.shields++;
   P.errands++; P.quest = null; P.questAt = P.loads;
-  toast(`🎉 ${e.title}: all done! You win a 🏗️ crane${shield ? ' and a 🛡️ shield' : ''}.`, 'gold');
+  toast(`🎉 ${e.title}: all done! You win 🪙 8 coins${shield ? ' and a 🛡️ shield' : ''}.`, 'gold');
   for (const it of S.newUnlocks(P)) setTimeout(() => toast(`🎁 New in your wardrobe: ${it.e} ${it.name}`, 'gold'), 1400);
   S.saveProfile(P);
 }
@@ -984,7 +985,7 @@ function other(id) {
 }
 function grant(t) {
   if (t === 0) { P.shields = Math.min(3, P.shields + 1); toast('🛡️ Shield! Your next slip is forgiven.'); }
-  else if (t === 1) { P.crane += 3; toast('🏗️ Crane! Your next 3 loads count double.'); }
+  else if (t === 1) { P.coins += 3; toast('🪙 You found 3 coins! Spend them in a shop.'); }
   else { bootsUntil = performance.now() + 30000; toast('👟 Speedy boots for 30 seconds!'); }
   sfx.load();
 }
@@ -1504,15 +1505,65 @@ function propNear() {
   return best;
 }
 function enterHome() {
-  inside = { id: HOME_ID, m: HOME_M, placed: 6, mask: 63, want: -1, last: -1, fin: true, pop: 1, x: 0.88, y: 0.4, talk: 0, wig: null, near: null, job: 0, out: new Set(), nearF: -1, g: { path: [], labels: {} }, perm: null, peek: 0, keeping: '', room: 0 };
+  inside = { id: HOME_ID, m: HOME_M, placed: 6, mask: 63, want: -1, last: -1, fin: true, pop: 1, x: 0.88, y: 0.4, talk: 0, wig: null, near: null, job: 0, out: new Set(), nearF: -1, g: { path: [], labels: {} }, perm: null, peek: 0, keeping: '', room: 0, hand: null };
+  for (const it of P.home) delete it.held;
   auto = null; held.clear(); stopTyping();
 }
 /** The thing in the house the player is standing by. */
 function homeItemNear() {
   let best = null, bd = 62;
-  for (const it of P.home) { if ((it.r | 0) !== inside.room) continue; const d = Math.hypot((it.x - inside.x) * 820, (it.y - inside.y) * 130); if (d < bd) { bd = d; best = it; } }
+  for (const it of P.home) { if ((it.r | 0) !== inside.room || it.held) continue; const d = Math.hypot((it.x - inside.x) * 820, (it.y - inside.y) * 130); if (d < bd) { bd = d; best = it; } }
   return best;
 }
+// ---------- shops ----------
+// Every neighborhood has a shop with three things for the house, priced in
+// coins. Coins come from lessons, practice, errands, races and team games.
+// What is bought goes straight to the front room of the buyer's house.
+/** The neighborhood whose shop the player is standing at, or -1. */
+function shopNear() {
+  const i = cellOf(me.x, me.y);
+  if (i === undefined || i > st.d) return -1;
+  const s = shopOf(i);
+  return Math.hypot(me.x - s.x, (me.y - s.y - 16) / 0.6) < ZONE_R ? i : -1;
+}
+let shopOpen = -1;
+function openShop(i) {
+  const shop = shopOf(i);
+  shopOpen = i;
+  $('shopTitle').textContent = `🏪 ${shop.name}`;
+  $('shopCoins').textContent = `You have 🪙 ${P.coins} ${P.coins === 1 ? 'coin' : 'coins'}.`;
+  const box = $('shopItems'); box.innerHTML = '';
+  shop.items.forEach((it, n) => {
+    const b = document.createElement('button'); b.type = 'button'; b.disabled = P.coins < it.price;
+    const f = document.createElement('span'); f.className = 'face'; f.textContent = it.e;
+    const nm = document.createElement('span'); nm.textContent = it.name;
+    const pr = document.createElement('b'); pr.textContent = `🪙 ${it.price}`;
+    const k = document.createElement('small'); k.textContent = P.coins < it.price ? `${it.price - P.coins} more to go` : `press ${n + 1}`;
+    b.append(f, nm, pr, k); b.onclick = () => buy(n);
+    box.appendChild(b);
+  });
+  $('shop').classList.remove('hidden'); held.clear();
+}
+function buy(n) {
+  const it = shopOf(shopOpen).items[n];
+  if (!it || P.coins < it.price) { beep(220, 0.14, 'triangle', 0.06); return; }
+  P.coins -= it.price;
+  const mine = P.home.filter(x => String(x.id)[0] === 'b').length; // spread new arrivals along the front room
+  P.home.push({ id: 'b' + Date.now().toString(36) + n, e: it.e, x: 0.3 + (mine % 6) * 0.1, y: mine % 2 ? 0.75 : 0.45, r: 0 });
+  S.saveProfile(P); sfx.win(); hudAt = 0;
+  toast(`🛍️ You bought ${it.e} ${it.name}. It is waiting in your house.`, 'gold');
+  openShop(shopOpen);
+}
+function closeShop() { shopOpen = -1; $('shop').classList.add('hidden'); }
+$('shopDone').onclick = closeShop;
+addEventListener('keydown', e => {
+  if (shopOpen < 0) return;
+  if (e.key >= '1' && e.key <= '3') buy(+e.key - 1);
+  else if (e.key === 'Tab' || e.key === 'Escape') closeShop();
+  else return;
+  e.preventDefault();
+});
+
 // ---------- the arcade in the back room ----------
 const ARCADES = ['beat', 'rain', 'pop'], ARC_X = [0.25, 0.5, 0.75];
 /** The machine the player is standing at, or -1. */
@@ -1544,7 +1595,14 @@ const homeAtDoor = () => inside.room === 0 && inside.x > 0.9; // the front door 
 const HOME_ROOMS = ['front room', 'back room'];
 /** Enter, in the house: put down what is carried, pick up what is near, or leave by the door. */
 function homeEnter() {
-  const id = myCarry(), it = inside.nearItem;
+  const id = myCarry(), it = inside.nearItem, hand = inside.hand;
+  if (hand) { // something from a shop: it is moved about by hand, and never leaves the house
+    if (homeAtDoor()) { toast('Things from the shops stay in your house. Put it down first.'); return; }
+    if (trashNear()) { P.home = P.home.filter(x => x !== hand); beep(180, 0.18, 'triangle', 0.07); toast(`🗑️ You threw ${hand.e} away.`); }
+    else { Object.assign(hand, { x: +inside.x.toFixed(3), y: +inside.y.toFixed(3), r: inside.room }); delete hand.held; sfx.load(); }
+    inside.hand = null; S.saveProfile(P);
+    return;
+  }
   if (homeAtDoor()) return leaveBuilding();
   if (id && trashNear()) { // thrown away: it is gone for good
     inside.keeping = id; net.toHost('keep', { id }); beep(180, 0.18, 'triangle', 0.07); beep(120, 0.2, 'triangle', 0.07, 0.12);
@@ -1554,14 +1612,15 @@ function homeEnter() {
   if (id) {
     P.home.push({ id, e: propOf(id).e, x: +inside.x.toFixed(3), y: +inside.y.toFixed(3), r: inside.room });
     inside.keeping = id; net.toHost('keep', { id }); sfx.load(); S.saveProfile(P);
-  } else if (it) { net.toHost('take', { id: it.id, out: true }); sfx.key(); }
+  } else if (it && String(it.id)[0] === 'b') { it.held = true; inside.hand = it; sfx.key(); }
+  else if (it) { net.toHost('take', { id: it.id, out: true }); sfx.key(); }
   else if (inside.nearArc >= 0) openArcade(inside.nearArc);
 }
 function homeHint() {
-  const id = myCarry(), it = inside.nearItem;
-  return (homeAtDoor() ? (id ? `Press Enter to go outside with ${propOf(id).e}.` : 'Press Enter to go back outside.')
-    : id && trashNear() ? `🗑️ Press Enter to throw ${propOf(id).e} away. It will be gone for good.`
-    : id ? `Press Enter to put ${propOf(id).e} down here.`
+  const id = myCarry(), it = inside.nearItem, e = inside.hand ? inside.hand.e : id ? propOf(id).e : '';
+  return (homeAtDoor() ? (inside.hand ? `${e} stays in the house. Walk in and press Enter to put it down.` : id ? `Press Enter to go outside with ${e}.` : 'Press Enter to go back outside.')
+    : e && trashNear() ? `🗑️ Press Enter to throw ${e} away. It will be gone for good.`
+    : e ? `Press Enter to put ${e} down here.`
       : inside.room === 0 && trashNear() ? '🗑️ The trash can. Carry a thing here to throw it away.'
       : it ? `Press Enter to pick up ${it.e}.`
         : inside.nearArc >= 0 ? `🕹️ Press Enter to play ${Arcade.GAMES[ARCADES[inside.nearArc]][1]}.`
@@ -1571,7 +1630,7 @@ function homeHint() {
 
 /** Rooms the player walks around in: furnishing, and fires or leaks. */
 const roomWalk = () => !!inside && (!!inside.job || inside.m.game === 'furnish' || inside.m.game === 'home');
-function leaveBuilding() { inside = null; stopTyping(); Voice.stop(); }
+function leaveBuilding() { if (inside?.hand) delete inside.hand.held; inside = null; stopTyping(); Voice.stop(); }
 /** Put the keyboard down: no challenge runs until the player presses Enter again. */
 function stopTyping() {
   engaged = null; T.key = null; lastSlip = false; CH.opts = null;
@@ -1605,8 +1664,7 @@ function finishPrompt(secs) {
   const job = key.startsWith('j') ? parseInt(key.slice(1)) : 0;
   const bricks = !job && !boss && !inside && key[0] !== 'q'; // building work at a site; indoors a prompt helps the neighbor instead
   const ok = T.clean;
-  const n = ok && bricks && P.crane > 0 ? 2 : 1;
-  if (n === 2) P.crane--;
+  const n = 1; // every clean prompt is one load
   const slot = inside && !job && inside.m.game === 'furnish' ? +key.split(':').pop() : undefined; // which spot in the room
   net.toHost('done', { site: inside ? -1 : T.site, clean: ok, boss, n, job, room: inside && !job ? roomKey(inside.id) : undefined, slot });
   lastSlip = !ok;
@@ -1644,7 +1702,7 @@ function tally(p, clean, errs, secs) {
   S.reviewPrompt(P, p.text, errs);
   const res = S.lessonPrompt(P);
   if (res) {
-    toast(`${'⭐'.repeat(res.stars)} Lesson done: ${Math.round(res.acc * 100)}% accurate` + (res.stars === 3 ? '. Crane earned: 3 double loads!' : ''));
+    toast(`${'⭐'.repeat(res.stars)} Lesson done: ${Math.round(res.acc * 100)}% accurate` + `. You earn 🪙 ${res.coins} ${res.coins === 1 ? 'coin' : 'coins'}.`);
     if (res.promoted) {
       const fresh = P.step < S.STAGES.length ? `New keys: ${S.STAGES[P.step].keys.toUpperCase().split('').join(' and ')}` : `New job: ${S.stepName(P.step)}`;
       const keys = P.step < S.STAGES.length ? S.STAGES[P.step].keys.split('') : [];
@@ -1662,7 +1720,7 @@ function tally(p, clean, errs, secs) {
 
 /** What could be worked on from where the player stands. Nothing starts until they press Enter. */
 function context() {
-  if (inside && inside.m.game === 'home') { inside.nearItem = myCarry() ? null : homeItemNear(); inside.nearArc = myCarry() || inside.nearItem ? -1 : arcadeNear(); return { base: null, job: null, zone: -1 }; }
+  if (inside && inside.m.game === 'home') { const full = !!myCarry() || !!inside.hand; inside.nearItem = full ? null : homeItemNear(); inside.nearArc = full || inside.nearItem ? -1 : arcadeNear(); return { base: null, job: null, zone: -1 }; }
   if (inside) {
     const j = inside.job && st.jobs.find(x => x.id === inside.job);
     if (inside.job && !j) inside.job = 0; // solved: the room goes back to normal
@@ -1756,6 +1814,7 @@ function updatePrompt() {
   else if (!inside && myCarry()) hint = homeNear() ? `🏡 Press Enter to carry ${propOf(myCarry()).e} into your house.` : `Press Enter to put ${propOf(myCarry()).e} down. Your house 🏡 is in ${district(0).name}.`;
   else if (!inside && !c.base && homeNear()) hint = '🏡 Your house. Press Enter to go in.';
   else if (nearProp) hint = `Press Enter to pick up ${propOf(nearProp).e}.`;
+  else if (!inside && !c.base && shopNear() >= 0) hint = `🏪 ${shopOf(shopNear()).name}. Press Enter to see what is for sale. You have 🪙 ${P.coins}.`;
   $('hint').textContent = hint;
   return c.zone;
 }
@@ -1801,6 +1860,7 @@ function pressEnter() {
   }
   if (!inside && !c.base && homeNear()) return enterHome();
   if (nearProp && !c.base) { net.toHost('take', { id: nearProp }); sfx.key(); return; }
+  if (!inside && !c.base && shopNear() >= 0) return openShop(shopNear());
   if (c.base && c.base[0] === 'q' && errandMode() === 'letter') return deliverLetter();
   if (c.base) {
     // Slipped prompts stay owed for the whole challenge: a whole building, a whole site, a whole problem.
@@ -1932,7 +1992,7 @@ function updateHud(now) {
   if (st.boss) { $('bosshp').style.width = st.boss.hp / st.boss.max * 100 + '%'; $('bosstxt').textContent = `TYPO MONSTER · ${Math.ceil(st.boss.left)}s`; }
   const done = Math.min(S.SHIFT_LESSONS, P.day.lessons);
   $('shift').textContent = P.pacing ? `⭐ ${done}/${S.SHIFT_LESSONS}` : `⭐ ${P.day.lessons}`;
-  const pw = [P.shields ? `🛡️×${P.shields}` : '', P.crane ? `🏗️×${P.crane}` : '', now < bootsUntil ? '👟' : '', P.streak >= 3 ? `🔥${P.streak}` : ''].filter(Boolean).join('  ');
+  const pw = [P.shields ? `🛡️×${P.shields}` : '', `🪙 ${P.coins}`, now < bootsUntil ? '👟' : '', P.streak >= 3 ? `🔥${P.streak}` : ''].filter(Boolean).join('  ');
   $('powers').textContent = pw; $('powers').classList.toggle('hidden', !pw);
   const crew = Math.max(0, net.order.length - 1); // everyone the host counts as in this city
   $('crew').textContent = !net.ready ? '🔎' : `👷 ${1 + crew}`;
@@ -2096,7 +2156,7 @@ function frame(now) {
   }
   // who carries what
   const mine = myCarry();
-  me.carry = mine ? propOf(mine).e : '';
+  me.carry = inside?.hand ? inside.hand.e : mine ? propOf(mine).e : '';
   for (const o of others.values()) { const id = carriedBy(o.id); o.carry = id ? propOf(id).e : ''; }
   if (inside && inside.keeping && inside.keeping !== mine) inside.keeping = '';
   if (mine && mine !== inside?.keeping && P.home.some(it => it.id === mine)) { P.home = P.home.filter(it => it.id !== mine); S.saveProfile(P); } // picked up from the house
@@ -2117,7 +2177,7 @@ function frame(now) {
   draw(ctx, {
     w: vw, h: vh, cam, st, t: now / 1000, me, others: liveOthers(now).filter(o => !o.inside), all: liveOthers(now),
     door: doorId, roomDone: id => roomDone(roomKey(id)),
-    nearProp, home: { ...homeSpot(), near: !inside && homeNear() },
+    nearProp, home: { ...homeSpot(), near: !inside && homeNear() }, shopAt: shopOf, shopNear: shopNear(),
     marks: P.quest ? new Map(errandLeft().map(id => [id, ERRANDS[P.quest.k].icon])) : null,
     zone, job: curJob, weak: st.boss ? S.weakKeys(P, 4) : [], bossHit, fx,
   });
@@ -2214,6 +2274,9 @@ $('powers').onclick = () => {
   P.shields--; S.saveProfile(P); hudAt = 0;
   net.toHost('give', { x, y }); sfx.load();
   toast('🛡️ You put a shield down. A teammate can walk over it to pick it up.');
+};
+$('btnFull').onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); else goFull();
 };
 $('btnWear').onclick = openWardrobe;
 $('btnAdult').onclick = openAdult;

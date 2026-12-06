@@ -158,3 +158,9 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 #letterScore { font-size: 1.5rem; }
 #powers { pointer-events: auto; cursor: pointer; }
 #arc { position: static; width: 100%; height: auto; border-radius: 14px; display: block; }
+#shopItems { gap: 14px; flex-wrap: wrap; }
+#shopItems button { display: grid; gap: 4px; justify-items: center; min-width: 170px; padding: 14px 12px; border: 2px solid #0002; font-weight: 700; }
+#shopItems button .face { font-size: 3.4rem; line-height: 1.15; }
+#shopItems button b { color: #b07a00; font-size: 1.2rem; }
+#shopItems button:disabled { opacity: .45; cursor: default; }
+#shopItems button small { color: #6b6480; }

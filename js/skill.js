@@ -112,11 +112,12 @@ export function loadProfile() {
   p = Object.assign({
     name: '', color: 0, step: 0, placed: false, credits: 0, badRun: 0,
     lesson: { n: 0, hit: 0, miss: 0 }, keys: {}, streak: 0, bestStreak: 0,
-    stars3: 0, perfect: 0, days: 0, loads: 0, thanks: 0, drills: 0, errands: 0, quest: null, home: [], help: {}, tips: {}, fresh: 12, shields: 0, crane: 0,
+    stars3: 0, perfect: 0, days: 0, loads: 0, thanks: 0, drills: 0, errands: 0, quest: null, home: [], help: {}, tips: {}, fresh: 12, shields: 0, crane: 0, coins: 0,
     wear: { hat: 'h0', tool: 't0', pet: 'p0', ride: 'r0' }, seen: ['h0', 't0', 'p0', 'r0'],
     day: { date: '', lessons: 0, promos: 0 }, pacing: true, guide: true, sound: true, vol: 0.5, volSet: false,
     layout: 'qwerty', other: null,
   }, p || {});
+  if (p.crane > 0) { p.coins += p.crane; p.crane = 0; } // cranes became coins
   if (!p.volSet) p.vol = 0.5; // nobody picked a volume on this device yet: start in the middle
   setLayout(p.layout);
   rollDay(p);
@@ -368,7 +369,8 @@ export function lessonPrompt(p) {
   const counts = !p.pacing || p.day.lessons < SHIFT_LESSONS; // lessons past the shift are just for fun
   p.day.lessons++;
   const res = { acc, stars, promoted: false, demoted: false, ready: false, shiftDone: p.day.lessons === SHIFT_LESSONS };
-  if (stars === 3) { p.stars3++; p.crane += 3; }
+  if (stars === 3) p.stars3++;
+  p.coins += stars; res.coins = stars; // a coin for each star
   if (miss === 0) p.perfect++;
   if (counts) {
     if (good) { p.credits++; p.badRun = 0; }

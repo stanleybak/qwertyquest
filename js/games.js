@@ -608,7 +608,7 @@ function drawHome(ctx, v, F) {
     emoji(ctx, '🕹️', x, y - 40, 24);
     label(ctx, a.name, x, y - 132, 13, '#000a');
   });
-  const here = v.home.filter(it => (it.r | 0) === v.roomNo);
+  const here = v.home.filter(it => (it.r | 0) === v.roomNo && !it.held);
   if (!back && !v.home.length && !v.carry) label(ctx, 'Carry things in from the city and put them where you like.', F.x0 + F.W / 2, R.floorY - 30, 17, '#0008');
   const all = [...here.map(it => ({ y: it.y, f: () => {
     const x = R.fx(it.x), y = R.fy(it.y), near = v.nearItem === it;
