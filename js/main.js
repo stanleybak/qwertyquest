@@ -685,10 +685,11 @@ function chooseLevel() {
 // their own: each tricky key back and forth with an easy one, then all of them
 // mixed. It is offered, never forced, and does not count toward lessons.
 const DRILL_EVERY = 3;     // never more than one practice in this many buildings
+const DRILL_GAP = 50;      // nor within this many prompts typed by this player
 const DRILL_CHANCE = 0.2;  // after that, each new building has this chance of bringing one
 const drillEls = () => ({ prompt: $('dprompt'), found: $('dfound') });
 function offerDrill() {
-  P.sinceDrill = 0; P.drillDue = false;
+  P.sinceDrill = 0; P.drillDue = false; P.drillAt = P.loads;
   const keys = S.troubleKeys(P, 4);
   if (!keys.length) return; // nothing is giving this player trouble
   DR.keys = keys;
@@ -1107,7 +1108,7 @@ function handleEvents() {
   for (const ev of st.ev) {
     if (ev.id <= lastEv) continue;
     lastEv = ev.id;
-    if (ev.t === 'built') { P.sinceDrill = (P.sinceDrill | 0) + 1; if (P.sinceDrill >= DRILL_EVERY && Math.random() < DRILL_CHANCE) P.drillDue = true; const s = district(ev.d).sites[ev.site]; if (s && nearMe(s.x, s.y) && !inside) { confetti(s.x, s.y - 80); sfx.win(); tip('built'); } }
+    if (ev.t === 'built') { P.sinceDrill = (P.sinceDrill | 0) + 1; if (P.sinceDrill >= DRILL_EVERY && P.loads - (P.drillAt ?? -DRILL_GAP) >= DRILL_GAP && Math.random() < DRILL_CHANCE) P.drillDue = true; const s = district(ev.d).sites[ev.site]; if (s && nearMe(s.x, s.y) && !inside) { confetti(s.x, s.y - 80); sfx.win(); tip('built'); } }
     else if (ev.t === 'district') {
       toast(`🎉 ${ev.name} is finished! A new neighborhood opens: ${district(ev.d + 1).name}`, 'gold');
       confetti(me.x, me.y - 60, 120); sfx.win(); if (!inside) npc('district');
