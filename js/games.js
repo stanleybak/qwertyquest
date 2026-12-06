@@ -512,34 +512,72 @@ function drawQuiz(ctx, v, F) {
   v.drawMe(R.fx(0.52), R.fy(0.7));
 }
 
-/** The team building: everyone in a row, and the one thing they are all working on. */
+export const FEAST = ['🍅', '🧀', '🥕'];
+function label(ctx, text, x, y, size = 16, color = '#000a', align = 'center') {
+  ctx.font = `800 ${size}px system-ui`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4; ctx.strokeStyle = '#fffc'; ctx.strokeText(text, x, y);
+  ctx.fillStyle = color; ctx.fillText(text, x, y);
+}
+function meter(ctx, x, y, w, frac, color) {
+  ctx.fillStyle = '#0002'; ctx.beginPath(); ctx.roundRect(x, y, w, 14, 7); ctx.fill();
+  if (frac > 0.01) { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w * Math.min(1, frac), 14, 7); ctx.fill(); }
+}
+/** The team building: everyone in a row, typing at once, and the one thing they are all working on. */
 function drawTeam(ctx, v, F) {
-  const { m, t } = v, R = room(ctx, F, m), tm = v.team && v.team.key === v.roomKey ? v.team : null, on = !!tm?.on;
-  title(ctx, F, m.title.toUpperCase() + (v.placed >= 6 ? '' : on ? '' : '   🔒 waiting for the whole team'));
+  const { m, t } = v, R = room(ctx, F, m), tm = v.team && v.team.key === v.roomKey ? v.team : null, on = !!tm?.on, done = v.placed >= 6;
+  title(ctx, F, m.title.toUpperCase() + (done || on ? '' : '   🔒 waiting for the whole team'));
   helper(ctx, v, R, '');
   const ids = (on ? [...tm.here] : [v.meId, ...v.mates.map(o => o.id)]).sort(), n = ids.length;
-  const px = i => R.fx(0.34 + (n > 1 ? i / (n - 1) : 0.5) * 0.52), py = R.fy(0.6), top = F.y0 + 64, mid = R.fx(0.6);
-  if (m.team === 'lift') { // the bell rises a notch each round
-    const h = on ? tm.n / tm.goal : v.placed >= 6 ? 1 : 0, by = R.floorY - 30 - h * (R.floorY - top - 40);
-    ctx.strokeStyle = '#7a6a55'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(mid, top - 20); ctx.lineTo(mid, by - 26); ctx.stroke();
-    emoji(ctx, '🔔', mid + Math.sin(t * 3) * (on ? 3 : 0), by, 64);
-  } else if (m.team === 'pump') { // the balloon fills, and leaks
-    const lvl = on ? tm.lvl : v.placed >= 6 ? 1 : 0;
-    emoji(ctx, '🎈', mid, top + 40 - lvl * 10 + Math.sin(t * 2) * 3, 30 + lvl * 80);
-    ctx.fillStyle = '#0002'; ctx.fillRect(R.fx(0.34), top - 16, F.W * 0.52, 12);
-    ctx.fillStyle = lvl > 0.8 ? '#2fae66' : '#ff8a3d'; ctx.fillRect(R.fx(0.34), top - 16, F.W * 0.52 * lvl, 12);
+  const px = i => R.fx(0.34 + (n > 1 ? i / (n - 1) : 0.5) * 0.52), py = R.fy(0.6);
+  const L = R.fx(0.3), W = F.W * 0.62, top = F.y0 + 50, mid = L + W / 2, sy = (top + R.floorY) / 2 + 8;
+  const lvl = done ? 1 : on ? tm.lvl : m.team === 'tug' ? 0.3 : 0, kind = m.team;
+  if (kind === 'rocket') {
+    meter(ctx, L, top, W, lvl, lvl > 0.8 ? '#2fae66' : '#ff8a3d'); emoji(ctx, '⛽', L - 16, top + 7, 20);
+    emoji(ctx, '🚀', mid + (on ? Math.sin(t * 40) * lvl * 3 : 0), sy + 6 - (done ? 20 + Math.abs(Math.sin(t * 2)) * 10 : 0), 66);
+    if (on && lvl > 0.5) emoji(ctx, '💨', mid - 38, sy + 34, 14 + lvl * 16);
+  } else if (kind === 'tug') { // the bow is pulled to the flag on the left; the monster pulls it right
+    const x = L + 30 + (W - 90) * (1 - lvl), yank = on && tm.clock - tm.yank < 1;
+    ctx.strokeStyle = '#8a6a48'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(L, sy); ctx.lineTo(L + W - 40, sy); ctx.stroke();
+    emoji(ctx, '🏁', L + 10, sy - 26, 30);
+    emoji(ctx, done ? '😵' : '👾', L + W - 24 + (yank ? -10 : Math.sin(t * 5) * 3), sy - 4, yank ? 64 : 52);
+    emoji(ctx, '🎀', x, sy, 30);
+    if (yank) label(ctx, 'The monster yanks! Pull!', mid, top + 4, 18, '#7a3df0');
+  } else if (kind === 'row') {
+    ctx.fillStyle = '#7fc4ee'; ctx.beginPath(); ctx.roundRect(L, sy - 6, W, 44, 12); ctx.fill();
+    ctx.strokeStyle = '#ffffff88'; ctx.lineWidth = 2;
+    for (let k = 0; k < 6; k++) { const wx = L + ((k / 6 + t * 0.05) % 1) * W; ctx.beginPath(); ctx.arc(wx, sy + 22, 8, Math.PI, 0); ctx.stroke(); }
+    emoji(ctx, '🏁', L + W - 14, sy - 14, 30);
+    emoji(ctx, '🚣', L + 26 + (W - 70) * lvl, sy + 6 + Math.sin(t * 4) * 2, 46);
+    if (on && tm.fx.note === 'sync' && v.fxAge < 1.2) label(ctx, '🎵 In time! +1', mid, top + 4, 20, '#2f7de1');
+  } else if (kind === 'dragon') {
+    meter(ctx, L, top, W, 1 - lvl, '#e5484d'); emoji(ctx, '💤', L - 16, top + 7, 18);
+    if (!done) emoji(ctx, '🐉', mid + Math.sin(t * 2) * 6, sy + 8 + (on && v.fxAge < 0.3 ? -6 : 0), 86);
+    else emoji(ctx, '✨', mid, sy, 50);
+  } else {
+    emoji(ctx, '🍲', mid, sy + 10, 62);
+    label(ctx, `🍽️ ${done ? 5 : on ? tm.n : 0} of 5 dishes`, L + W, top + 6, 17, '#000a', 'right');
+    if (on && tm.dish) FEAST.forEach((f, i) => {
+      const y = top + 8, left = tm.dish[i];
+      emoji(ctx, f, L + 30 + i * 84, y, 30);
+      label(ctx, left > 0 ? `× ${left}` : '✅', L + 64 + i * 84, y, 18, left > 0 ? '#000a' : '#2fae66');
+    });
   }
+  const nameOf = id => (id === v.meId ? 'You' : v.mates.find(x => x.id === id)?.name || 'A friend');
   ids.forEach((id, i) => {
-    const o = v.mates.find(x => x.id === id);
-    if (id === v.meId) v.drawMe(px(i), py); else if (o) v.drawMate(o, px(i), py);
+    const o = v.mates.find(x => x.id === id), x = px(i);
+    if (id === v.meId) v.drawMe(x, py); else if (o) v.drawMate(o, x, py);
     if (!on) return;
-    if (m.team === 'ball' && tm.turn === id) emoji(ctx, '🏀', px(i) + 22, py - 96 - Math.abs(Math.sin(t * 6)) * 14, 34);
-    if (m.team === 'lift' && tm.did[id]) emoji(ctx, '💪', px(i), py - 104, 26);
+    const w = tm.w[id] || 1;
+    if (kind === 'dragon' && tm.hero === id) { emoji(ctx, '⭐', x, py - 116 + Math.sin(t * 6) * 3, 26); label(ctx, 'HERO ×2', x, py - 138, 13, '#b07a00'); }
+    else if (w >= 1.5) label(ctx, `💪 ×${w}`, x, py - 106, 14, '#2a7a4b');
+    if (tm.fx.by === id && v.fxAge < 1) { // what their last word did
+      ctx.globalAlpha = 1 - v.fxAge;
+      label(ctx, tm.fx.note === 'full' ? 'full already!' : `+${tm.fx.amt}`, x + 26, py - 70 - v.fxAge * 40, 22, tm.fx.note === 'full' ? '#a11' : '#c8553d');
+      ctx.globalAlpha = 1;
+    }
   });
-  if (on && m.team !== 'pump') {
-    ctx.font = '800 18px system-ui'; ctx.fillStyle = '#0008'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.fillText(m.team === 'ball' ? `passes: ${tm.n} of ${tm.goal}` : `heaves: ${tm.n} of ${tm.goal}`, F.x0 + F.W - 20, F.y0 + 22);
-  }
+  // a big word from someone whose words count extra: something to cheer for
+  if (on && tm.fx.by && tm.fx.amt >= 2 && v.fxAge < 1.6 && tm.fx.note !== 'sync') label(ctx, `💪 ${nameOf(tm.fx.by)} +${tm.fx.amt}!`, mid, R.floorY - 14, 24, '#2a7a4b');
 }
 
 function drawRescue(ctx, v, F) {

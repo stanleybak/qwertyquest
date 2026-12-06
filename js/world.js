@@ -168,7 +168,7 @@ export function toMask(key, v) {
   return mask;
 }
 /** The city's record key for the neighbor in building k of neighborhood i. */
-export const roomKeyOf = (i, k) => `${i}:${k}:${missionFor(i, k).id}`;
+export const roomKeyOf = (i, k) => { const m = missionFor(i, k); return `${i}:${k}:${m.key || m.id}`; };
 /** Is this a believable building key, like "3:2:baker", in a neighborhood that exists? */
 const roomOk = (k, d) => typeof k === 'string' && /^\d{1,4}:[0-5]:[a-z]{1,12}$/.test(k) && parseInt(k) <= d;
 
@@ -184,41 +184,83 @@ export class Host {
   /**
    * The team building. key: its room, or '' while it is shut or done. here: who
    * is inside it. need: everyone connected (and not away). The game starts once
-   * all of them are in, and then belongs to whoever is inside.
-   *   ball: the holder throws to a teammate; `goal` passes win.
-   *   lift: a round is done when everyone has typed; six rounds win.
-   *   pump: every word adds air, and it leaks all the time; a full balloon wins.
+   * all of them are in. Then everyone types at the same time, and every word
+   * typed with no slips moves the whole team toward one goal:
+   *   rocket: fill the tank.            tug: pull the rope while the monster pulls back.
+   *   row: cross the lake; two rowers landing a word close together get a bonus.
+   *   dragon: tickle it away; one player at a time is the hero and hits double.
+   *   feast: each dish needs so many of three things; everyone picks what to add.
+   * A slower typist's word is worth more (up to three times), so everyone
+   * moves the team about as much per minute. lvl runs from 0 to 1; 1 wins.
    */
   teamTick(dt, key, kind, here, need) {
     const st = this.st;
     if (!key) { st.team = null; return; }
     let t = st.team;
-    if (!t || t.key !== key) t = st.team = { key, kind, on: false, n: 0, goal: 6, turn: '', from: '', did: {}, lvl: 0, here: [], need: [] };
+    if (!t || t.key !== key || t.kind !== kind) t = st.team = { key, kind, on: false, lvl: 0, n: 0, goal: 1, clock: 0, w: {}, iv: {}, last: {}, hero: '', turn: -1, dish: null, yank: -9, lastBy: '', lastAt: -9, fx: { i: 0 }, here: [], need: [] };
     t.here = here; t.need = need;
     if (!t.on) {
-      if (here.length && need.every(id => here.includes(id))) { t.on = true; t.turn = here[0]; t.goal = kind === 'ball' ? Math.min(14, 6 + 2 * here.length) : 6; }
+      if (!here.length || !need.every(id => here.includes(id))) return;
+      const n = here.length;
+      Object.assign(t, { on: true, clock: 0, n: 0, lvl: kind === 'tug' ? 0.3 : 0, goal: kind === 'feast' ? 5 : kind === 'tug' ? 9 * n + 3 : kind === 'dragon' ? 20 * n + 8 : 14 * n + 6 }); // a few minutes of typing for the whole team
+      if (kind === 'feast') this.newDish(t);
       return;
     }
-    if (!here.length) { Object.assign(t, { on: false, n: 0, lvl: 0, did: {}, from: '' }); return; } // everyone walked out: it starts over
-    if (kind === 'ball' && !here.includes(t.turn)) t.turn = here[0];
-    if (kind === 'lift' && here.every(id => t.did[id])) { t.n++; t.did = {}; }
-    const won = kind === 'pump' ? t.lvl >= 1 : t.n >= t.goal; // looked at before the leak: a balloon pumped full is full
-    if (kind === 'pump') t.lvl = Math.max(0, t.lvl - 0.012 * dt);
+    if (!here.length) { st.team = null; return; } // everyone walked out: it starts over
+    const won = t.lvl >= 1; // looked at before the monster pulls
+    t.clock += dt;
+    if (kind === 'tug') { // a steady pull, and a yank every ten seconds
+      t.lvl = Math.max(0, t.lvl - 0.006 * dt);
+      if (Math.floor(t.clock / 10) > Math.floor((t.clock - dt) / 10)) { t.lvl = Math.max(0, t.lvl - 0.05); t.yank = t.clock; }
+    }
+    if (kind === 'dragon') { // the hero changes every eight seconds; the slowest typist gets every other turn
+      const slot = Math.floor(t.clock / 8);
+      if (slot !== t.turn || !here.includes(t.hero)) {
+        t.turn = slot;
+        const slow = [...here].sort((a, b) => (t.iv[b] || 0) - (t.iv[a] || 0))[0], rest = here.filter(id => id !== slow);
+        t.hero = slot % 2 === 0 || !rest.length ? slow : rest[(slot >> 1) % rest.length];
+      }
+    }
+    this.teamWeights(t);
     if (won) {
       st.rooms[key] = 127; st.team = null;
       this.event('room', { room: key, by: here[0] });
       this.settle();
     }
   }
-  /** A player in the team building did their part. m: { to } for a throw. */
+  /** How much one word from each player is worth: 1 for the fastest, up to 3 for someone three times slower. */
+  teamWeights(t) {
+    const ivs = t.here.map(id => t.iv[id]).filter(Boolean), fast = ivs.length ? Math.min(...ivs) : 0;
+    t.w = {};
+    for (const id of t.here) t.w[id] = fast && t.iv[id] ? Math.min(3, Math.max(1, Math.round(t.iv[id] / fast * 2) / 2)) : 1;
+  }
+  newDish(t) {
+    const most = Math.min(5, t.here.length + 2);
+    t.dish = [0, 1, 2].map(() => 1 + Math.floor(Math.random() * most));
+  }
+  /** A player in the team building typed a word with no slips. m: { pick } says what to add to the dish. */
   teamAct(from, m) {
     const t = this.st.team;
     if (!t || !t.on || !t.here.includes(from)) return;
-    if (t.kind === 'ball') {
-      if (t.turn !== from) return;
-      t.from = from; t.turn = m && t.here.includes(m.to) ? m.to : from; t.n++;
-    } else if (t.kind === 'lift') t.did[from] = 1;
-    else t.lvl = Math.min(1, t.lvl + 1 / (5 * t.here.length + 1));
+    // how long this player takes per word, smoothed
+    const gap = Math.min(40, Math.max(0.5, t.clock - (t.last[from] || 0)));
+    t.iv[from] = t.iv[from] ? t.iv[from] * 0.6 + gap * 0.4 : gap;
+    t.last[from] = t.clock;
+    this.teamWeights(t);
+    let amt = t.w[from] || 1, note = '';
+    if (t.kind === 'feast') {
+      const p = m && Number.isInteger(m.pick) && m.pick >= 0 && m.pick < 3 ? m.pick : 0;
+      amt = Math.min(t.dish[p], Math.round(amt));
+      if (!amt) note = 'full';
+      t.dish[p] -= amt;
+      if (t.dish.every(x => x <= 0)) { t.n++; t.lvl = t.n / t.goal; note = 'dish'; if (t.lvl < 1) this.newDish(t); }
+    } else {
+      if (t.kind === 'dragon' && t.hero === from) { amt *= 2; note = 'hero'; }
+      if (t.kind === 'row' && t.lastBy && t.lastBy !== from && t.clock - t.lastAt < 1.5) { amt += 1; note = 'sync'; }
+      t.lvl = Math.min(1, t.lvl + amt / t.goal);
+    }
+    t.lastBy = from; t.lastAt = t.clock;
+    t.fx = { i: t.fx.i + 1, by: from, amt, note };
   }
 
   /** Start a city problem that suits this neighborhood and has not come up lately. */

@@ -410,8 +410,8 @@ function chose(o) {
   CH.slips = 0; T.miss = 0;
   const secs = (performance.now() - CH.t0) / 1000;
   if (secs > 0.3 && o.text.length > 2) { const c = (o.text.length - 1) / secs; P.cps = P.cps ? P.cps * 0.8 + c * 0.2 : c; } // typing speed, for pacing a race
-  if (m.game === 'team') { // the ball: thrown to the teammate whose word this was
-    inside.threw = st.team?.n; net.toHost('team', { to: o.id });
+  if (m.game === 'team') { // the feast: this is what goes into the dish
+    net.toHost('team', { pick: o.id });
     CH.opts = null; $('prompt').innerHTML = ''; sfx.load();
     tally({ text: o.text }, clean, errs, 0);
     return;
@@ -481,50 +481,51 @@ function chose(o) {
   tally({ text: o.text }, clean, errs, 0); // a slip still breaks a clean streak
 }
 /**
- * The team building. Nothing starts until everyone connected is inside. Then:
- * ball: whoever holds it types a teammate's word to throw it to them;
- * lift: everyone types one prompt a round, and the round ends when all have;
- * pump: everyone types as fast as they cleanly can, against a leak.
+ * The team building. Nothing starts until everyone connected is inside. Then
+ * everyone types at once: every word with no slips goes to the host, which
+ * moves the whole team along (see Host.teamTick). Nobody ever waits for a turn.
  */
+const TEAM_HINT = {
+  rocket: 'Fill the tank! Every word with no slips adds fuel.',
+  tug: 'Pull! Every word with no slips pulls the rope your way.',
+  row: 'Row! Land a word just after a teammate does and the boat gets a bonus.',
+  dragon: 'Tickle the dragon! Every word with no slips counts. The ⭐ hero hits double.',
+};
 function teamPrompt() {
   const t = st.team, m = inside.m, id = net.selfId, els = { prompt: $('prompt'), found: $('found') };
   const nm = x => (x === id ? 'you' : others.get(x)?.name || 'a friend');
-  const idle = text => {
-    if (T.p) setPrompt(null, els, null);
-    if (CH.opts) CH.opts = null;
-    $('prompt').innerHTML = ''; $('hint').textContent = text + '  (Tab to stop)';
-  };
   if (!t || t.key !== roomKey(inside.id) || !t.on) {
     const out = (t?.need || []).filter(x => !(t.here || []).includes(x)).map(nm);
-    return idle(out.length ? `Waiting for everyone to come in: ${out.join(', ')}.` : 'Getting ready…');
-  }
-  if (m.team === 'ball') {
-    if (t.turn !== id || inside.threw === t.n) return idle(`${t.turn === id ? 'There it goes' : nm(t.turn) + ' has the ball'}. Get ready to catch!`);
-    if (CH.opts && CH.at === t.n) return;
-    // anyone but the one who just threw it here (with three or more), so the ball gets around
-    const to = t.here.filter(x => x !== id && (t.here.length < 3 || x !== t.from)), used = [];
-    const opts = (to.length ? to : [id]).map(x => ({ id: x, icon: x === id ? '🧱 wall' : `🏀 ${nm(x)}` }));
-    for (const o of opts) {
-      let w = '';
-      for (let k = 0; !w && k < 300; k++) { const c = S.choicePrompt(P); if (!used.some(u => u.startsWith(c) || c.startsWith(u)) || k > 280) w = c; }
-      o.text = w; used.push(w);
-    }
     if (T.p) setPrompt(null, els, null);
-    Object.assign(CH, { opts, buf: '', clean: true, slips: 0, at: t.n });
+    CH.opts = null; $('prompt').innerHTML = '';
+    $('hint').textContent = (out.length ? `Waiting for everyone to come in: ${out.join(', ')}.` : 'Getting ready…') + '  (Tab to stop)';
+    return;
+  }
+  const w = t.w?.[id] || 1, boost = w >= 1.5 ? ` Your words count ×${w}!` : '';
+  if (m.team === 'feast') { // choose what the dish still needs
+    if (CH.opts) return;
+    if (T.p) setPrompt(null, els, null);
+    const opts = G.FEAST.map((icon, i) => ({ id: i, icon })), used = [];
+    for (const o of opts) {
+      let word = '';
+      for (let k = 0; !word && k < 300; k++) { const c = S.choicePrompt(P); if (!used.some(u => u.startsWith(c) || c.startsWith(u)) || k > 280) word = c; }
+      o.text = word; used.push(word);
+    }
+    Object.assign(CH, { opts, buf: '', clean: true, slips: 0 });
     T.errs = new Set(); T.miss = 0; T.shown = performance.now();
-    $('hint').textContent = (to.length ? 'You have the ball! Type a teammate\'s word to throw it to them.' : 'Bounce the ball off the wall: type the word.') + '  (Tab to stop)';
+    $('hint').textContent = 'What does the dish still need? Look at the numbers, and type that one\'s word.' + boost + '  (Tab to stop)';
     paintChoices();
     return;
   }
-  if (m.team === 'lift' && (t.did[id] || inside.threw === t.n)) return idle(`Heave! Waiting for: ${t.here.filter(x => !t.did[x] && x !== id).map(nm).join(', ') || 'the bell'}.`);
+  if (CH.opts) CH.opts = null;
   if (T.p) return;
   setPrompt(S.genPrompt(P, 0, false), els, secs => {
     const p = T.p, ok = T.clean;
-    if (ok) { net.toHost('team', {}); sfx.load(); if (m.team === 'lift') inside.threw = t.n; } else beep(300, 0.12, 'triangle', 0.06);
+    if (ok) { net.toHost('team', {}); sfx.load(); } else beep(300, 0.12, 'triangle', 0.06);
     tally(p, ok, T.errs, secs);
     T.p = null; me.prog = 0;
   });
-  $('hint').textContent = (m.team === 'lift' ? 'Type it to pull the rope. The bell goes up when everyone has pulled.' : 'Pump! Every word with no slips adds air. Keep it coming!') + '  (Tab to stop)';
+  $('hint').textContent = (m.team === 'dragon' && t.hero === id ? '⭐ You are the hero! Your words hit double.' : TEAM_HINT[m.team] || 'Type it!') + boost + '  (Tab to stop)';
 }
 /** Is this the team building, still shut because the other five neighbors have not all been helped? */
 function finaleShut(id) {
@@ -752,9 +753,10 @@ $('drillGo').onclick = startDrill;
 $('drillSkip').onclick = () => endDrill(false);
 
 // ---------- errands ----------
-// Now and then a neighbor has an errand: visit three (later five) buildings
-// that are already finished, and do a little typing for the neighbor in each.
-// The buildings are marked on the map. An errand belongs to one player and is
+// Once in a while a neighbor has an errand among buildings that are already
+// finished. There are three kinds: visit three neighbors in any order, carry
+// something from one neighbor to the next in a set order, or leave something
+// on four doorsteps without going in. The places are marked on the map. An errand belongs to one player and is
 // kept with their progress; finishing it wins a prize.
 const ERRANDS = [
   { icon: '📚', title: 'Book drive', ask: 'The library is collecting books. Pick one up from each of these neighbors.', at: 'for a book', got: 'hands you a book' },
@@ -762,9 +764,20 @@ const ERRANDS = [
   { icon: '🥕', title: 'Soup for everyone', ask: 'A big pot of soup needs something from every kitchen. Collect one thing from each of these neighbors.', at: 'for something for the soup', got: 'adds something to your basket' },
   { icon: '🎁', title: 'Surprise presents', ask: 'Shh! There is a present for each of these neighbors. Go and hand them out.', at: 'with a present', got: 'opens the present and laughs' },
   { icon: '🔑', title: 'Spare keys', ask: 'The locksmith made new spare keys. Take one to each of these neighbors.', at: 'with a spare key', got: 'hangs the key on a hook' },
+  // one stop at a time, in order
+  { mode: 'chain', icon: '🎂', title: 'Cake relay', ask: 'A cake is being made by three neighbors, one after the other. Carry it from each one to the next, in this order.', at: 'about the cake', got: 'adds a layer to the cake' },
+  { mode: 'chain', icon: '🤫', title: 'Pass it on', ask: 'A secret message has to go from neighbor to neighbor. Whisper it to each one, in this order.', at: 'with the secret message', got: 'giggles and whispers it back' },
+  { mode: 'chain', icon: '🧩', title: 'The missing piece', ask: 'A puzzle piece is lost. Each neighbor remembers who had it next. Follow the trail, in this order.', at: 'about the puzzle piece', got: 'points you to the next neighbor' },
+  // doorsteps: no going inside
+  { mode: 'door', icon: '📰', title: 'Paper round', ask: 'The newspapers are here! Leave one on the doorstep of each of these buildings.', at: 'leave a newspaper here', got: 'gets a newspaper' },
+  { mode: 'door', icon: '💐', title: 'Flower delivery', ask: 'Flowers for the neighbors! Leave a bunch at the door of each of these buildings.', at: 'leave the flowers here', got: 'gets a bunch of flowers' },
+  { mode: 'door', icon: '🥛', title: 'Milk round', ask: 'Fresh milk! Leave a bottle on the doorstep of each of these buildings.', at: 'leave a bottle here', got: 'gets a bottle of milk' },
 ];
-const ERRAND_TASKS = 2;   // prompts typed for each neighbor
-const ERRAND_EVERY = 30;  // prompts between one errand and the next being offered
+const ERRAND_EVERY = 90;  // prompts between one errand and the next being offered
+const errandMode = () => ERRANDS[P.quest.k].mode || 'visit';
+/** Prompts typed at each stop. */
+const errandTasks = () => (errandMode() === 'door' ? 1 : 2);
+const missionAt = id => missionFor(...id.split(':').map(Number));
 /** Finished buildings an errand can lead to. */
 function errandSpots() {
   const out = [];
@@ -773,24 +786,32 @@ function errandSpots() {
   }
   return out;
 }
-const errandLeft = () => (P.quest ? P.quest.ids.filter(id => !P.quest.got.includes(id)) : []);
+/** The stops that can be done now: all that are left, or only the next one when they go in order. */
+function errandLeft() {
+  if (!P.quest) return [];
+  const left = P.quest.ids.filter(id => !P.quest.got.includes(id));
+  return errandMode() === 'chain' ? left.slice(0, 1) : left;
+}
 /** Is the building this player is in one the errand still leads to? */
-const errandHere = () => !!inside && !inside.job && inside.placed >= 6 && errandLeft().includes(inside.id);
+const errandHere = () => !!inside && !inside.job && inside.placed >= 6 && errandLeft().includes(inside.id) && errandMode() !== 'door';
 function offerErrand() {
   const spots = errandSpots();
   P.questAt = P.loads;
   if (spots.length < 3) return;
-  const ids = spots.sort(() => Math.random() - 0.5).slice(0, spots.length >= 10 ? 5 : 3), k = (Math.random() * ERRANDS.length) | 0, e = ERRANDS[k];
+  let k = (Math.random() * ERRANDS.length) | 0;
+  if (k === P.questK) k = (k + 1 + ((Math.random() * (ERRANDS.length - 1)) | 0)) % ERRANDS.length; // never the same errand twice running
+  P.questK = k;
+  const e = ERRANDS[k], mode = e.mode || 'visit', ids = spots.sort(() => Math.random() - 0.5).slice(0, mode === 'door' ? 4 : 3);
   $('questTitle').textContent = `${e.icon} ${e.title}`;
   $('questAsk').textContent = e.ask;
   const box = $('questWho'); box.innerHTML = '';
-  for (const id of ids) {
-    const m = missionFor(...id.split(':').map(Number)), d = document.createElement('div');
-    const f = document.createElement('div'); f.className = 'face'; f.textContent = m.face;
+  ids.forEach((id, n) => {
+    const m = missionAt(id), d = document.createElement('div');
+    const f = document.createElement('div'); f.className = 'face'; f.textContent = mode === 'door' ? '🚪' : mode === 'chain' ? `${n + 1}. ${m.face}` : m.face;
     const s = document.createElement('small'); s.textContent = m.title;
     d.append(f, m.who, s); box.appendChild(d);
-  }
-  $('questPrize').textContent = `🎁 Visit all ${ids.length} to win a 🏗️ crane (3 double loads) and a 🛡️ shield. Their buildings are marked ${e.icon} on the map.`;
+  });
+  $('questPrize').textContent = `🎁 ${mode === 'door' ? 'Reach' : 'Visit'} all ${ids.length} to win a 🏗️ crane (3 double loads) and a 🛡️ shield. Their buildings are marked ${e.icon} on the map.`;
   $('questGo').onclick = () => { P.quest = { k, ids, got: [], n: 0 }; S.saveProfile(P); $('quest').classList.add('hidden'); $('questGo').blur(); toast(`${e.icon} ${e.title}: follow the ${e.icon} marks.`, 'gold'); };
   $('questSkip').onclick = () => { S.saveProfile(P); $('quest').classList.add('hidden'); };
   $('quest').classList.remove('hidden');
@@ -798,12 +819,13 @@ function offerErrand() {
   held.clear(); beep(660, 0.1, 'sine', 0.06); beep(880, 0.14, 'sine', 0.06, 0.12);
 }
 /** One prompt typed for the neighbor here. */
-function errandStep() {
-  const q = P.quest, e = ERRANDS[q.k], m = inside.m;
-  if (++q.n < ERRAND_TASKS) return;
-  q.n = 0; q.got.push(inside.id);
-  const left = errandLeft().length;
-  inside.talk = 0; confetti(me.x, me.y - 60, 30); sfx.win();
+function errandStep(id) {
+  const q = P.quest, e = ERRANDS[q.k], m = missionAt(id);
+  if (!q.ids.includes(id) || q.got.includes(id) || ++q.n < errandTasks()) return;
+  q.n = 0; q.got.push(id);
+  const left = q.ids.length - q.got.length;
+  if (inside) inside.talk = 0;
+  confetti(me.x, me.y - 60, 30); sfx.win();
   if (left) { toast(`${e.icon} ${m.who} ${e.got}. ${left} more to go!`, 'gold'); S.saveProfile(P); return; }
   const shield = P.shields < 3;
   P.crane += 3; if (shield) P.shields++;
@@ -822,7 +844,8 @@ function errandHint() {
   }
   if (!best) return '';
   const arrow = ['➡️', '↘️', '⬇️', '↙️', '⬅️', '↖️', '⬆️', '↗️'][((Math.round(Math.atan2(best.s.y - me.y, best.s.x - me.x) / (Math.PI / 4)) % 8) + 8) % 8];
-  return `${e.icon} ${e.title}: ${best.m.who} is this way ${arrow}, at ${best.m.title.replace(/^The /, 'the ')}.`;
+  const place = best.m.title.replace(/^The /, 'the ');
+  return e.mode === 'door' ? `${e.icon} ${e.title}: the next doorstep is this way ${arrow}, at ${place}.` : `${e.icon} ${e.title}: ${e.mode === 'chain' ? 'next is ' : ''}${best.m.who}, this way ${arrow}, at ${place}.`;
 }
 
 // ---------- network glue ----------
@@ -1170,7 +1193,7 @@ function enterCity() {
   addEventListener('pagehide', saveAll);
   setInterval(sendPos, 100);
   requestAnimationFrame(frame);
-  setTimeout(() => toast('Arrow keys to walk. Press Enter at a glowing circle to start typing.'), 2500);
+  setTimeout(() => toast('Arrow keys to walk (tap one twice to run). Press Enter at a glowing circle to start typing.'), 2500);
   if (!P.tips.hello) { P.tips.hello = 1; npc('hello', 'walk'); }
 }
 
@@ -1357,14 +1380,14 @@ function greet() {
 function finishPrompt(secs) {
   const key = T.key, boss = key === 'boss', p = T.p;
   const job = key.startsWith('j') ? parseInt(key.slice(1)) : 0;
-  const bricks = !job && !boss && !inside; // building work at a site; indoors a prompt helps the neighbor instead
+  const bricks = !job && !boss && !inside && key[0] !== 'q'; // building work at a site; indoors a prompt helps the neighbor instead
   const ok = T.clean;
   const n = ok && bricks && P.crane > 0 ? 2 : 1;
   if (n === 2) P.crane--;
   const slot = inside && !job && inside.m.game === 'furnish' ? +key.split(':').pop() : undefined; // which spot in the room
   net.toHost('done', { site: inside ? -1 : T.site, clean: ok, boss, n, job, room: inside && !job ? roomKey(inside.id) : undefined, slot });
   lastSlip = !ok;
-  if (ok && key[0] === 'q' && P.quest && inside) errandStep();
+  if (ok && key[0] === 'q' && P.quest) errandStep(key.slice(1));
   if (ok && secs > 0.3 && p.text.length > 2) { const c = (p.text.length - 1) / secs; P.cps = P.cps ? P.cps * 0.8 + c * 0.2 : c; } // how fast this player types, for pacing a race
   if (!ok) {
     // Not delivered. The same prompt returns after the next one, until it is typed with no slips.
@@ -1380,6 +1403,7 @@ function finishPrompt(secs) {
     else for (let b = 0; b < 6; b++) if (!(inside.mask >> b & 1)) { inside.mask |= 1 << b; break; }
     inside.placed = bits(inside.mask); inside.pop = 0; inside.talk = 0;
   } else if (job) floatText(JOBS[T.jobType]?.fx || '👍', me.x, me.y - 100, '#2f7de1');
+  else if (key[0] === 'q') { /* an errand on a doorstep: no bricks */ }
   else if (boss && st.boss) fx.push({ text: '🧱', x: me.x, y: me.y - 60, vx: (st.boss.x - me.x) * 2.5, vy: (st.boss.y - 80 - me.y + 60) * 2.5, life: 0.4, size: 26 });
   else floatText(n === 2 ? '+2 🧱' : '+1 🧱', me.x, me.y - 100, '#c8553d');
   tally(p, ok, T.errs, secs);
@@ -1428,6 +1452,7 @@ function context() {
   }
   const job = jobAt();
   if (job) return { base: `j${job.id}`, job, zone: -1 };
+  if (P.quest && errandMode() === 'door') { const d = doorAt(); if (d && errandLeft().includes(d)) return { base: 'q' + d, job: null, zone: -1 }; } // an errand's doorstep
   const zone = zoneAt();
   if (zone >= 0) return { base: `s${st.d}:${zone}`, job: null, zone };
   // the monster is a place you walk to; it never takes over what you are doing
@@ -1450,7 +1475,7 @@ function updatePrompt() {
     if (!errand && choosing()) { if (!CH.opts && !inside.g.path.length) dealChoices(); return c.zone; }
     if (!T.p) {
       T.key = engaged; T.site = c.zone; T.jobType = c.job ? c.job.t : -1;
-      const role = c.base === 'boss' || c.job || inside ? 0 : myRole();
+      const role = c.base === 'boss' || c.job || inside || errand ? 0 : myRole();
       while (redo.length && redo[0].step !== P.step) redo.shift(); // the level changed: let old retries go
       let p;
       // retries are dealt back in at random, and always before the challenge can end
@@ -1462,7 +1487,7 @@ function updatePrompt() {
       $('hint').textContent = (p.redo ? '↩ Try this one again with no slips.'
         : lastSlip ? 'Oops, a slip. That one will come back.'
           : c.job ? JOBS[c.job.t].hint
-          : errand ? `Type it for ${inside.m.who}.`
+          : errand ? `Type it for ${missionAt(engaged.slice(1)).who}.`
           : inside ? ( `Type to bring in the next thing for ${inside.m.who}.`)
         : c.base === 'boss' ? 'Throw bricks at the Typo Monster!'
             : p.show ? (p.hint ? `Fix it! It should say: ${p.hint}` : 'Spot the mistake, then type it the right way.')
@@ -1472,7 +1497,7 @@ function updatePrompt() {
     return c.zone;
   }
   let hint;
-  if (inside && c.base && c.base[0] === 'q') hint = `${ERRANDS[P.quest.k].icon} Press Enter to see ${inside.m.who} ${ERRANDS[P.quest.k].at}.  (Q to go outside)`;
+  if (c.base && c.base[0] === 'q') hint = inside ? `${ERRANDS[P.quest.k].icon} Press Enter to see ${inside.m.who} ${ERRANDS[P.quest.k].at}.  (Q to go outside)` : `${ERRANDS[P.quest.k].icon} ${missionAt(c.base.slice(1)).title}: press Enter to ${ERRANDS[P.quest.k].at}.`;
   else if (inside && c.job) {
     const what = c.job.t ? 'leak' : 'fire';
     hint = c.base ? `Press Enter to ${c.job.t ? 'fix this leak' : 'spray this fire'}.` : `Walk to a ${what} with the arrow keys.  (Q to go outside)`;
@@ -1510,7 +1535,7 @@ function updatePrompt() {
 function leftIn(c) {
   if (!engaged) return 0;
   if (c.job) return c.job.hp;
-  if (engaged[0] === 'q') return P.quest ? ERRAND_TASKS - P.quest.n : 0;
+  if (engaged[0] === 'q') return P.quest ? errandTasks() - P.quest.n : 0;
   if (inside) return inside.m.game === 'maze' ? 0 : 6 - inside.placed; // a maze in the dark does not say how far it is
   if (c.base === 'boss') return st.boss ? st.boss.hp : 0;
   return c.zone >= 0 ? district(st.d).sites[c.zone].need - st.have[c.zone] : 0;
@@ -1700,6 +1725,10 @@ function frame(now) {
   let dy = inside ? 0 : (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0);
   if (inside) {
     auto = null; inside.pop += dt; inside.talk = Math.max(0, inside.talk - dt); inside.peek = Math.max(0, inside.peek - dt);
+    if (st.team?.fx && st.team.fx.i !== inside.fxI) { // a teammate's word just landed
+      inside.fxI = st.team.fx.i; inside.fxAt = now;
+      if (st.team.fx.by !== net.selfId) st.team.fx.amt >= 2 ? [659, 784, 1047].forEach((f, i) => beep(f, 0.12, 'triangle', 0.07, i * 0.07)) : beep(520, 0.05, 'triangle', 0.04);
+    }
     if (inside.wig && (inside.wig.t -= dt) <= 0) inside.wig = null;
     const walk = roomWalk(), g = inside.g;
     // someone else in this building may have moved the work along
@@ -1778,7 +1807,7 @@ function frame(now) {
   }
   me.walk = !!(dx || dy);
   if (me.walk) {
-    const len = Math.hypot(dx, dy), sp = (now < bootsUntil ? 360 : 240) * (me.stumble > 0 ? 0.3 : 1) * (me.boat ? 0.6 : 1);
+    const len = Math.hypot(dx, dy), sp = (now < bootsUntil ? 360 : 240) * (running && !auto ? 1.7 : 1) * (me.stumble > 0 ? 0.3 : 1) * (me.boat ? 0.6 : 1);
     const nx = me.x + dx / len * sp * dt, ny = me.y + dy / len * sp * dt;
     if (walkable(nx, ny, st.d)) { me.x = nx; me.y = ny; }
     else if (walkable(nx, me.y, st.d)) me.x = nx;
@@ -1831,7 +1860,7 @@ function frame(now) {
     const mates = matesHere(now); // others in this same building, doing the same thing
     const colorOf = o => COLORS[o.color % COLORS.length];
     const drawMate = (o, x, y) => drawPlayer(ctx, { ...o, boat: false }, x, y, now / 1000);
-    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id) });
+    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), fxAge: (now - (inside.fxAt || 0)) / 1000 });
     else drawInterior(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, placed: inside.placed, pop: inside.pop, x: inside.x, y: inside.y, near: inside.near, talk: inside.talk, wig: inside.wig, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, last: inside.last, colorOf, perm: inside.perm, peek: inside.peek });
     updateHud(now);
     return;
@@ -1861,7 +1890,12 @@ addEventListener('keydown', e => {
     if (o?.free) { sfx.key(); mazeGo(d); } else if (o && !CH.buf) $('hint').textContent = 'That way is new: type its word to go there.  (Tab to stop)';
     e.preventDefault(); return;
   }
-  if (e.key.startsWith('Arrow')) { held.add(e.key); auto = null; e.preventDefault(); return; }
+  if (e.key.startsWith('Arrow')) {
+    // the same arrow tapped twice quickly: run for as long as an arrow stays down
+    const at = performance.now();
+    if (!e.repeat) { if (e.key === tapKey && at - tapAt < 320) running = true; tapKey = e.key; tapAt = at; }
+    held.add(e.key); auto = null; e.preventDefault(); return;
+  }
   // Tab stops typing; Tab or Q goes back outside. Esc is not used: it belongs to the browser, for leaving full screen.
   if (e.key === 'Tab') { if (engaged) stopTyping(); else if (inside) leaveBuilding(); e.preventDefault(); return; }
   if (inside && !engaged && ch && ch.toLowerCase() === 'q') { leaveBuilding(); e.preventDefault(); return; }
@@ -1874,7 +1908,8 @@ addEventListener('keydown', e => {
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
 }, true);
-addEventListener('keyup', e => held.delete(e.key));
+let tapKey = '', tapAt = 0, running = false;
+addEventListener('keyup', e => { held.delete(e.key); if (![...held].some(k => k.startsWith('Arrow'))) running = false; });
 addEventListener('blur', () => held.clear());
 
 // ---------- wardrobe and grown-ups ----------

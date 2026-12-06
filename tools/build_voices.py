@@ -61,7 +61,10 @@ CAST = {
     "pirate": ("onyx", "A friendly cartoon pirate captain. Gruff and jolly, never scary."),
     "gardener": ("sage", "A sprightly old gardener. Warm, a little exasperated with a rabbit."),
     "coach": ("ash", "An upbeat gym coach cheering on a team of children."),
-    "pilot": ("verse", "A jaunty hot-air balloon pilot. Breezy and excited."),
+    "astronaut": ("nova", "A bright, eager astronaut at mission control."),
+    "skipper": ("verse", "A jaunty rowing skipper. Breezy and rhythmic."),
+    "knight": ("fable", "A gallant but slightly nervous storybook knight."),
+    "chef": ("ballad", "A big-hearted, bustling head chef."),
 }
 
 # (clip id, character, text, extra direction for this line)
@@ -106,12 +109,16 @@ LINES = [
     ("m_pirate_done", "pirate", "Shiver me timbers, ye found them all!", "Overjoyed."),
     ("m_gardener", "gardener", "That rabbit is after my carrots! Catch him each time he pops up.", ""),
     ("m_gardener_done", "gardener", "My carrots are safe. Thank you, dear!", "Relieved."),
-    ("m_teamball", "coach", "Everybody in! Pass the ball around the whole team.", "Calling out across a gym."),
-    ("m_teamball_done", "coach", "What a team! Great passing, everyone!", "Cheering."),
-    ("m_teamlift", "mayor", "It takes everyone to raise the big bell. All together now: heave!", ""),
-    ("m_teamlift_done", "mayor", "Ding dong! The bell is up. Well done, all of you!", "Proud."),
-    ("m_teampump", "pilot", "Pump up the balloon before the air leaks out! Everyone pump!", "Urgent and fun."),
-    ("m_teampump_done", "pilot", "Up, up and away! Thank you, team!", "Thrilled."),
+    ("m_teamrocket", "astronaut", "The rocket needs fuel! Everybody type together to fill the tank.", "Excited, counting down."),
+    ("m_teamrocket_done", "astronaut", "Liftoff! We did it, team!", "Thrilled."),
+    ("m_teamtug", "coach", "The Typo Monster grabbed our rope! Everybody pull together!", "Calling out across a gym."),
+    ("m_teamtug_done", "coach", "We won the tug of war! What a team!", "Cheering."),
+    ("m_teamrow", "skipper", "All aboard! Row together to cross the lake. Rowing in time makes us fly!", ""),
+    ("m_teamrow_done", "skipper", "We made it across! Great rowing, crew!", "Proud."),
+    ("m_teamdragon", "knight", "A sleepy dragon is sitting on the bridge! Tickle it with words until it flies away.", "A loud whisper, so as not to wake it."),
+    ("m_teamdragon_done", "knight", "The dragon flew off giggling. Hooray for the team!", "Delighted."),
+    ("m_teamfeast", "chef", "The whole town is coming to dinner! Work together and put the right things in every dish.", "Busy and cheerful."),
+    ("m_teamfeast_done", "chef", "Dinner is served! Thank you, team!", "Proud."),
 ]
 
 KEY_NAMES = {";": "semicolon", ",": "comma", ".": "period", "/": "slash", " ": "space", "'": "apostrophe"}

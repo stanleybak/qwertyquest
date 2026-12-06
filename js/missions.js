@@ -55,14 +55,22 @@ const MORE = [
 ];
 // The last building of a neighborhood is for the whole team: it opens when the
 // other five neighbors are helped, and starts when everyone connected is inside.
+// In each one everybody types at once toward one goal (see Host.teamTick).
 const TEAMS = [
-  M('teamball', 'Coach Sky', '🧑‍🏫', 'The gym', 'Everybody in! Pass the ball around the whole team.',
-    'What a team! Great passing, everyone!', [], '#ffe9c7', '#d9b27a', 'team', '', { team: 'ball' }),
-  M('teamlift', 'Mayor Bell', '🧑‍💼', 'The bell tower', 'It takes everyone to raise the big bell. All together now: heave!',
-    'Ding dong! The bell is up. Well done, all of you!', [], '#e3e8f5', '#a9a3b8', 'team', '', { team: 'lift' }),
-  M('teampump', 'Pilot Puff', '🧑‍✈️', 'The balloon field', 'Pump up the balloon before the air leaks out! Everyone pump!',
-    'Up, up and away! Thank you, team!', [], '#d6efff', '#9ccf8a', 'team', '', { team: 'pump' }),
+  M('teamrocket', 'Astronaut Nova', '🧑‍🚀', 'The launch pad', 'The rocket needs fuel! Everybody type together to fill the tank.',
+    'Liftoff! We did it, team!', [], '#dfe6f7', '#9aa3b8', 'team', '', { team: 'rocket' }),
+  M('teamtug', 'Coach Sky', '🧑‍🏫', 'The gym', 'The Typo Monster grabbed our rope! Everybody pull together!',
+    'We won the tug of war! What a team!', [], '#ffe9c7', '#d9b27a', 'team', '', { team: 'tug' }),
+  M('teamrow', 'Skipper Finn', '🧑‍✈️', 'The boat race', 'All aboard! Row together to cross the lake. Rowing in time makes us fly!',
+    'We made it across! Great rowing, crew!', [], '#d6efff', '#8fb7d6', 'team', '', { team: 'row' }),
+  M('teamdragon', 'Sir Quill', '🤴', 'The castle', 'A sleepy dragon is sitting on the bridge! Tickle it with words until it flies away.',
+    'The dragon flew off giggling. Hooray for the team!', [], '#e8e3f2', '#aaa0b5', 'team', '', { team: 'dragon' }),
+  M('teamfeast', 'Chef Pepper', '🧑‍🍳', 'The big kitchen', 'The whole town is coming to dinner! Work together and put the right things in every dish.',
+    'Dinner is served! Thank you, team!', [], '#ffe2d6', '#d9a184', 'team', '', { team: 'feast' }),
 ];
+// A team building keeps the name its progress was saved under when there were three team games.
+const TEAM_KEYS = ['teamball', 'teamlift', 'teampump'];
+const teamFor = di => ({ ...TEAMS[di % TEAMS.length], key: TEAM_KEYS[di % 3] });
 const POOL = [MISSIONS[0][0], MORE[0], MISSIONS[1][0], MISSIONS[0][1], MORE[2], MISSIONS[1][1], MISSIONS[2][0], MORE[3], MISSIONS[2][1], MORE[4], MISSIONS[3][0], MISSIONS[3][1], MORE[1]];
 // A city says from which neighborhood on the bigger mix of games applies, so
 // neighborhoods finished (or begun) before it existed keep the games they had.
@@ -73,7 +81,7 @@ export const isFinale = (di, k) => di >= MIX && k === 5;
 
 /** The mission inside building `k` of district `di`. Same on every device. */
 export function missionFor(di, k) {
-  if (di >= MIX) return k === 5 ? TEAMS[di % 3] : POOL[(di * 5 + k) % POOL.length];
+  if (di >= MIX) return k === 5 ? teamFor(di) : POOL[(di * 5 + k) % POOL.length];
   // Walk through all eight neighbors in turn, so each neighborhood has every kind of game.
   const n = di * 6 + k;
   return MISSIONS[[0, 1, 1, 0, 2, 2, 3, 3][n % 8]][[0, 0, 1, 1, 0, 1, 0, 1][n % 8]];
