@@ -681,13 +681,14 @@ function chooseLevel() {
 }
 
 // ---------- tricky-key practice ----------
-// Every few buildings, the keys this player slips on most get a short drill of
+// Every six buildings or so, the keys this player slips on most get a short drill of
 // their own: each tricky key back and forth with an easy one, then all of them
 // mixed. It is offered, never forced, and does not count toward lessons.
-const DRILL_EVERY = 3;
+const DRILL_EVERY = 6;   // buildings finished between one practice and the next
+const DRILL_GAP = 100;   // and at least this many prompts typed since the last one was offered
 const drillEls = () => ({ prompt: $('dprompt'), found: $('dfound') });
 function offerDrill() {
-  P.sinceDrill = 0;
+  P.sinceDrill = 0; P.drillAt = P.loads;
   const keys = S.troubleKeys(P, 4);
   if (!keys.length) return; // nothing is giving this player trouble
   DR.keys = keys;
@@ -697,7 +698,7 @@ function offerDrill() {
     const f = document.createElement('small'); f.textContent = fingerOf(k);
     const w = document.createElement('div'); w.append(d, f); box.appendChild(w);
   }
-  $('drillSub').textContent = `${DRILL_EVERY} more buildings are up! These are the keys that trip you up the most. A little practice makes them easy.`;
+  $('drillSub').textContent = `The city is growing! These are the keys that trip you up the most. A little practice makes them easy.`;
   // what finishing it wins: something every time, and wardrobe gear that only practice can earn
   const next = S.ITEMS.filter(i => i.drill && !i.ok(P)).sort((a, b) => a.drill - b.drill)[0], togo = next ? next.drill - P.drills : 0;
   $('drillPrize').textContent = '🎁 Finish it to win a 🏗️ crane (3 double loads). Earn every ⭐ and you also get a 🛡️ shield'
@@ -2082,7 +2083,7 @@ function frame(now) {
 
   const modal = document.querySelector('.screen:not(.hidden)');
   const zone = modal ? -1 : updatePrompt();
-  if (!modal && !busy() && (P.sinceDrill | 0) >= DRILL_EVERY) offerDrill();
+  if (!modal && !busy() && (P.sinceDrill | 0) >= DRILL_EVERY && P.loads - (P.drillAt ?? -DRILL_GAP) >= DRILL_GAP) offerDrill();
   else if (!modal && !busy() && !P.quest && P.loads >= 12 && P.loads - (P.questAt ?? -99) >= ERRAND_EVERY) offerErrand();
   if (P.quest && !inside && errandLeft().some(id => !roomDone(roomKey(id)))) P.quest = null; // the city changed: that errand is off
   if (!modal) greet();
