@@ -49,11 +49,11 @@ const SHOP = {
 export const SHOP_E = new Set(Object.values(SHOP).flat().map(x => x[0]));
 /**
  * Two kinds of building are no neighbor's: the players' house, which is the first
- * building of the first neighborhood, and a shop in every other neighborhood.
+ * building of the first neighborhood, and a shop in every other neighborhood from the second one on.
  * They are built like the rest. Returns 'home', 'shop' or ''.
  */
 export const HOME_K = 0, SHOP_K = 2;
-export const special = (i, k) => (i === 0 && k === HOME_K ? 'home' : i % 2 === 0 && k === SHOP_K ? 'shop' : '');
+export const special = (i, k) => (i === 0 && k === HOME_K ? 'home' : i % 2 === 1 && k === SHOP_K ? 'shop' : '');
 // What a shop sells: things for the house, or one kind of wardrobe gear. The kinds take turns from shop to shop.
 export const SHOP_KINDS = {
   home: { icon: '🎁', sign: 'GIFT SHOP', title: 'gift shop', color: '#e5484d', what: 'Things for your house, or to give to a friend. You carry what you buy yourself, one thing at a time.' },
@@ -62,20 +62,25 @@ export const SHOP_KINDS = {
   ride: { icon: '🛹', sign: 'RIDE SHOP', title: 'ride shop', color: '#2f7de1', what: 'Things to ride around the city. What you buy goes into your wardrobe 🎒.' },
   tool: { icon: '🔧', sign: 'TOOL SHOP', title: 'tool shop', color: '#d98a1f', what: 'Tools to hold. What you buy goes into your wardrobe 🎒.' },
 };
-const SHOP_TURN = ['home', 'hat', 'pet', 'ride', 'home', 'tool'];
+const SHOP_TURN = ['home', 'hat', 'pet', 'ride', 'tool'];
 /**
  * The shop of neighborhood i, or null. Where its door is, what kind it is and what it sells.
- * A home shop has three things, and every third one has a big thing. A gear shop has all of its kind.
+ * Every shop has three things. Every other gift shop has a big thing. A gear shop sells the next three
+ * of its kind, cheapest first, so a later hat shop has different hats.
  */
 export function shopOf(i) {
-  if (i % 2) return null;
+  if (i % 2 === 0) return null; // the second neighborhood has the first shop
   const site = district(i).sites[SHOP_K];
   const D = district(i), list = SHOP[D.env] || SHOP.town, r = mulberry(i * 104729 + 5);
   const kind = SHOP_TURN[(i >> 1) % SHOP_TURN.length], K = SHOP_KINDS[kind], at = { x: site.x, y: site.y + 32, kind, name: `${D.name} ${K.title}` };
-  if (kind !== 'home') return { ...at, items: ITEMS.filter(it => it.slot === kind && it.price).map(({ id, e, name, price }) => ({ id, e, name, price })).sort((a, b) => a.price - b.price) };
+  if (kind !== 'home') {
+    const all = ITEMS.filter(it => it.slot === kind && it.price).sort((a, b) => a.price - b.price), turn = Math.floor((i >> 1) / SHOP_TURN.length);
+    const three = [0, 1, 2].map(n => all[(turn * 3 + n) % all.length]);
+    return { ...at, items: three.map(({ id, e, name, price }) => ({ id, e, name, price })).sort((a, b) => a.price - b.price) };
+  }
   const pool = list.slice(0, 6), plain = [];
   for (let k = 0; k < 3; k++) plain.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
-  if ((i >> 1) % 6 === 4) plain[2] = list[6 + (r() < 0.5 ? 0 : 1)];
+  if ((i >> 1) % 10 === 5) plain[2] = list[6 + (r() < 0.5 ? 0 : 1)];
   return { ...at, items: plain.map(([e, name, price]) => ({ e, name, price })).sort((a, b) => a.price - b.price) };
 }
 /** The door of every player's own house: the first building of the first neighborhood. */

@@ -1630,7 +1630,7 @@ function closeShop() { shopOpen = -1; $('shop').classList.add('hidden'); }
 $('shopDone').onclick = closeShop;
 addEventListener('keydown', e => {
   if (shopOpen < 0) return;
-  if (e.key >= '1' && e.key <= '9') buy(+e.key - 1);
+  if (e.key >= '1' && e.key <= '3') buy(+e.key - 1);
   else if (e.key === 'Tab' || e.key === 'Escape') closeShop();
   else return;
   e.preventDefault();
