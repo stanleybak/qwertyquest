@@ -1,7 +1,7 @@
 // QwertyQuest: screens, input, the typing engine, and the frame loop.
 import * as S from './skill.js';
 import { Net, findRoom } from './net.js';
-import { Host, newState, loadWorlds, saveWorld, dropWorld, legacyWorld, roomKeyOf, toMask, district, ZONE_R, JOBS, onRiver, walkable, cellOf, propOf, homeSpot, shopOf, cellPath, special, HOME_K, SHOP_K } from './world.js';
+import { Host, newState, loadWorlds, saveWorld, dropWorld, legacyWorld, roomKeyOf, toMask, district, ZONE_R, JOBS, onRiver, walkable, cellOf, propOf, homeSpot, shopOf, cellPath, special, HOME_K, SHOP_K, SHOP_KINDS } from './world.js';
 import * as Voice from './voice.js';
 import { missionFor, drawInterior, nearSpot, isFinale, setMix } from './missions.js';
 import { draw, drawPlayer, COLORS } from './render.js';
@@ -702,10 +702,7 @@ function offerDrill() {
     const w = document.createElement('div'); w.append(d, f); box.appendChild(w);
   }
   $('drillSub').textContent = `The city is growing! These are the keys that trip you up the most. A little practice makes them easy.`;
-  // what finishing it wins: something every time, and wardrobe gear that only practice can earn
-  const next = S.ITEMS.filter(i => i.drill && !i.ok(P)).sort((a, b) => a.drill - b.drill)[0], togo = next ? next.drill - P.drills : 0;
-  $('drillPrize').textContent = '🎁 Finish it to win 🪙 5 coins. Earn every ⭐ and you also get a 🛡️ shield'
-    + (next ? `, and ${togo === 1 ? 'this one unlocks' : `you are ${togo} practices away from`} ${next.e} ${next.name} for your wardrobe.` : '.');
+  $('drillPrize').textContent = '🎁 Finish it to win 🪙 5 coins. Earn every ⭐ and you also get a 🛡️ shield.';
   $('drillIntro').classList.remove('hidden'); $('drillRun').classList.add('hidden');
   $('drill').classList.remove('hidden');
   $('drillGo').focus();
@@ -752,7 +749,6 @@ function endDrill(finished) {
     if (all) P.drills++;
     toast(`💪 Practice done: ${DR.clean} of ${DR.total} stars! ` + (all ? `You win 🪙 5 coins${gift ? ' and a 🛡️ shield' : ''}.` : 'You win 🪙 5 coins. Get every star next time for the full prize.'), 'gold'); sfx.win();
     if (all) confetti(me.x, me.y - 60, 100);
-    for (const it of S.newUnlocks(P)) setTimeout(() => toast(`🎁 New in your wardrobe: ${it.e} ${it.name}`, 'gold'), 1400);
   }
   S.saveProfile(P);
 }
@@ -779,6 +775,12 @@ const ERRANDS = [
   { mode: 'door', icon: '📰', title: 'Paper round', ask: 'The newspapers are here! Leave one on the doorstep of each of these buildings.', at: 'leave a newspaper here', got: 'gets a newspaper' },
   { mode: 'door', icon: '💐', title: 'Flower delivery', ask: 'Flowers for the neighbors! Leave a bunch at the door of each of these buildings.', at: 'leave the flowers here', got: 'gets a bunch of flowers' },
   { mode: 'door', icon: '🥛', title: 'Milk round', ask: 'Fresh milk! Leave a bottle on the doorstep of each of these buildings.', at: 'leave a bottle here', got: 'gets a bottle of milk' },
+  // gathering: things lie on the ground near one neighbor. Carry them over one at a time; handing each one over takes a prompt.
+  { mode: 'gather', icon: '🌽', title: 'Corn harvest', ask: 'The corn is ripe and lying all around. Walk over an ear of corn to pick it up, and carry it to the door. One at a time!', at: 'hand over the corn', got: 'thanks you for the corn' },
+  { mode: 'gather', icon: '🍎', title: 'Apple picking', ask: 'Apples have rolled all over the neighborhood. Walk over an apple to pick it up, and carry it to the door. One at a time!', at: 'hand over the apple', got: 'thanks you for the apple' },
+  { mode: 'gather', icon: '🥚', title: 'Egg hunt', ask: 'The hens have laid eggs all over the place. Walk over an egg to pick it up, and carry it to the door. One at a time, they break!', at: 'hand over the egg', got: 'thanks you for the egg' },
+  { mode: 'gather', icon: '🚲', title: 'Bike tidy-up', ask: 'Bikes have been left lying all over the neighborhood. Walk over a bike to pick it up, and bring it to the door. One at a time!', at: 'hand over the bike', got: 'puts the bike away' },
+  { mode: 'gather', icon: '🧸', title: 'Lost toys', ask: 'Somebody dropped their toys all over the neighborhood. Walk over a toy to pick it up, and bring it to the door. One at a time!', at: 'hand over the toy', got: 'puts the toy in the lost and found box' },
   // written first, then carried to one neighbor (see letters, below)
   { mode: 'letter', icon: '💌', title: 'A letter', ask: '', at: 'and hand over your letter', got: '' },
 ];
@@ -786,7 +788,10 @@ const LETTER = ERRANDS.length - 1;
 const ERRAND_EVERY = 90;  // prompts between one errand and the next being offered
 const errandMode = () => ERRANDS[P.quest.k].mode || 'visit';
 /** Prompts typed at each stop. */
-const errandTasks = () => (errandMode() === 'door' ? 1 : 2);
+const errandTasks = () => (errandMode() === 'door' || errandMode() === 'gather' ? 1 : 2);
+const GATHER_N = 5;
+/** What this player carries for a gathering errand, or ''. */
+const gatherCarry = () => (P.quest?.carry ? ERRANDS[P.quest.k].icon : '');
 const missionAt = id => missionFor(...id.split(':').map(Number));
 /** Finished buildings an errand can lead to. */
 function errandSpots() {
@@ -803,16 +808,22 @@ function errandLeft() {
   return errandMode() === 'chain' ? left.slice(0, 1) : left;
 }
 /** Is the building this player is in one the errand still leads to? */
-const errandHere = () => !!inside && !inside.job && inside.placed >= 6 && errandLeft().includes(inside.id) && errandMode() !== 'door';
-function offerErrand() {
+const errandHere = () => !!inside && !inside.job && inside.placed >= 6 && errandLeft().includes(inside.id) && errandMode() !== 'door' && errandMode() !== 'gather';
+function offerErrand(force = -1) {
   const spots = errandSpots();
   P.questAt = P.loads;
   if (spots.length < 3) return;
-  if (P.questK !== LETTER || Math.random() < 0.3) return offerLetter(spots[(Math.random() * spots.length) | 0]); // most errands are letters; rarely two running
+  if (force < 0 && (P.questK !== LETTER || Math.random() < 0.3)) return offerLetter(spots[(Math.random() * spots.length) | 0]); // most errands are letters; rarely two running
   let k = (Math.random() * LETTER) | 0;
   if (k === P.questK) k = (k + 1 + ((Math.random() * (LETTER - 1)) | 0)) % LETTER; // never the same errand twice running
+  if (force >= 0) k = force;
   P.questK = k;
-  const e = ERRANDS[k], mode = e.mode || 'visit', ids = spots.sort(() => Math.random() - 0.5).slice(0, mode === 'door' ? 4 : 3);
+  const e = ERRANDS[k], mode = e.mode || 'visit', ids = spots.sort(() => Math.random() - 0.5).slice(0, mode === 'gather' ? 1 : mode === 'door' ? 4 : 3);
+  let items = null;
+  if (mode === 'gather') { // scattered over open ground in that neighbor's neighborhood
+    const D = district(+ids[0].split(':')[0]);
+    items = Array.from({ length: GATHER_N }, (_, n) => [Math.round(D.cx - 320 + (n + Math.random()) * 640 / GATHER_N), Math.round(n % 2 ? D.cy + 222 + Math.random() * 50 : D.cy - 70 + Math.random() * 85)]);
+  }
   $('questTitle').textContent = `${e.icon} ${e.title}`;
   $('questAsk').textContent = e.ask;
   const box = $('questWho'); box.innerHTML = '';
@@ -823,8 +834,9 @@ function offerErrand() {
     d.append(f, m.who, s); box.appendChild(d);
   });
   $('questGo').textContent = 'Let\'s go ▶';
-  $('questPrize').textContent = `🎁 ${mode === 'door' ? 'Reach' : 'Visit'} all ${ids.length} to win 🪙 8 coins and a 🛡️ shield. Their buildings are marked ${e.icon} on the map.`;
-  $('questGo').onclick = () => { P.quest = { k, ids, got: [], n: 0 }; S.saveProfile(P); $('quest').classList.add('hidden'); $('questGo').blur(); toast(`${e.icon} ${e.title}: follow the ${e.icon} marks.`, 'gold'); };
+  $('questPrize').textContent = mode === 'gather' ? `🎁 Bring all ${GATHER_N} to ${missionAt(ids[0]).who} to win 🪙 8 coins and a 🛡️ shield. The door is marked ${e.icon} on the map.`
+    : `🎁 ${mode === 'door' ? 'Reach' : 'Visit'} all ${ids.length} to win 🪙 8 coins and a 🛡️ shield. Their buildings are marked ${e.icon} on the map.`;
+  $('questGo').onclick = () => { P.quest = { k, ids, got: [], n: 0, ...(items ? { items, have: 0, carry: false } : {}) }; S.saveProfile(P); $('quest').classList.add('hidden'); $('questGo').blur(); toast(`${e.icon} ${e.title}: follow the ${e.icon} marks.`, 'gold'); };
   $('questSkip').onclick = () => { S.saveProfile(P); $('quest').classList.add('hidden'); };
   $('quest').classList.remove('hidden');
   $('questGo').focus();
@@ -936,7 +948,6 @@ function deliverLetter() {
   P.errands++; P.letters = (P.letters | 0) + 1; P.quest = null; P.questAt = P.loads;
   inside.talk = 7; confetti(me.x, me.y - 60, 60); sfx.win(); npc(`m_${m.id}_done`);
   toast(`💌 ${m.who} loved the letter! ${q.wpm} words a minute, ${q.acc}% accurate. All delivered: you win 🪙 10 coins${shield ? ' and a 🛡️ shield' : ''}.`, 'gold');
-  for (const it of S.newUnlocks(P)) setTimeout(() => toast(`🎁 New in your wardrobe: ${it.e} ${it.name}`, 'gold'), 1400);
   S.saveProfile(P);
 }
 
@@ -944,8 +955,9 @@ function deliverLetter() {
 function errandStep(id) {
   const q = P.quest, e = ERRANDS[q.k], m = missionAt(id);
   if (!q.ids.includes(id) || q.got.includes(id) || ++q.n < errandTasks()) return;
-  q.n = 0; q.got.push(id);
-  const left = q.ids.length - q.got.length;
+  q.n = 0;
+  if (e.mode === 'gather') { q.carry = false; q.have++; if (q.have >= GATHER_N) q.got.push(id); stopTyping(); } else q.got.push(id);
+  const left = e.mode === 'gather' ? GATHER_N - q.have : q.ids.length - q.got.length;
   if (inside) inside.talk = 0;
   confetti(me.x, me.y - 60, 30); sfx.win();
   if (left) { toast(`${e.icon} ${m.who} ${e.got}. ${left} more to go!`, 'gold'); S.saveProfile(P); return; }
@@ -953,20 +965,26 @@ function errandStep(id) {
   P.coins += 8; if (shield) P.shields++;
   P.errands++; P.quest = null; P.questAt = P.loads;
   toast(`🎉 ${e.title}: all done! You win 🪙 8 coins${shield ? ' and a 🛡️ shield' : ''}.`, 'gold');
-  for (const it of S.newUnlocks(P)) setTimeout(() => toast(`🎁 New in your wardrobe: ${it.e} ${it.name}`, 'gold'), 1400);
   S.saveProfile(P);
 }
+const arrowTo = (x, y) => ['➡️', '↘️', '⬇️', '↙️', '⬅️', '↖️', '⬆️', '↗️'][((Math.round(Math.atan2(y - me.y, x - me.x) / (Math.PI / 4)) % 8) + 8) % 8];
 /** Which way to walk for the nearest building left on the errand. */
 function errandHint() {
   const e = ERRANDS[P.quest.k];
+  if (e.mode === 'gather' && !P.quest.carry) { // the nearest one still on the ground
+    const near = P.quest.items.map(([x, y]) => ({ x, y, d: Math.hypot(x - me.x, y - me.y) })).sort((a, b) => a.d - b.d)[0];
+    if (!near) return '';
+    return `${e.icon} ${e.title}: walk over the nearest one to pick it up, this way ${arrowTo(near.x, near.y)}. ${P.quest.have} of ${GATHER_N} handed over.`;
+  }
   let best = null, bd = Infinity;
   for (const id of errandLeft()) {
     const [i, k] = id.split(':').map(Number), s = district(i).sites[k], d = Math.hypot(s.x - me.x, s.y - me.y);
     if (d < bd) { bd = d; best = { s, m: missionFor(i, k) }; }
   }
   if (!best) return '';
-  const arrow = ['➡️', '↘️', '⬇️', '↙️', '⬅️', '↖️', '⬆️', '↗️'][((Math.round(Math.atan2(best.s.y - me.y, best.s.x - me.x) / (Math.PI / 4)) % 8) + 8) % 8];
+  const arrow = arrowTo(best.s.x, best.s.y);
   const place = best.m.title.replace(/^The /, 'the ');
+  if (e.mode === 'gather') return `${e.icon} Carry it to ${best.m.who}, this way ${arrow}, at the door of ${place}.`;
   return e.mode === 'door' ? `${e.icon} ${e.title}: the next doorstep is this way ${arrow}, at ${place}.` : `${e.icon} ${e.title}: ${e.mode === 'chain' ? 'next is ' : ''}${best.m.who}, this way ${arrow}, at ${place}.`;
 }
 
@@ -1137,7 +1155,7 @@ function handleEvents() {
       const mine = (ev.who || []).includes(net.selfId);
       if (!mine && busy()) continue; // someone else fixed it while this player was busy: say nothing
       if (mine || (nearMe(ev.x, ev.y) && !inside)) { confetti(ev.x, ev.y - 40, 50); sfx.win(); npc(jobClip(ev.jt, ev.v, 'done')); }
-      if ((ev.who || []).includes(net.selfId)) { P.thanks++; for (const it of S.newUnlocks(P)) toast(`🎁 New in your wardrobe: ${it.e} ${it.name}`, 'gold'); S.saveProfile(P); }
+      if ((ev.who || []).includes(net.selfId)) { P.thanks++; S.saveProfile(P); }
     }
     else if (ev.t === 'round') setTimeout(() => { const r = S.ROLES[myRole()]; if (!busy()) toast(`New round! Your job: ${r.icon} ${r.name}`); }, 300);
   }
@@ -1366,7 +1384,7 @@ function sendPos() {
     m[12] = (from ? '…' : '') + word.slice(from, from + 16 + (word.length <= 18 ? 2 : 0)) + (from + 16 < word.length && word.length > 18 ? '…' : '');
     m[13] = at - from + (from ? 1 : 0);
   }
-  if (P.hand && !inside) m[14] = P.hand.e; // a thing from a shop, on its way home
+  if ((P.hand || gatherCarry()) && !inside) m[14] = P.hand ? P.hand.e : gatherCarry(); // a thing from a shop, on its way home
   const k = m.join(), now = performance.now();
   if (now - lastMe > 8000) { lastMe = now; net.broadcast('me', profileMsg()); } // names reach anyone who missed the first hello
   if (k === lastPos && now - lastPosAt < 1000) return;
@@ -1538,17 +1556,19 @@ function shopNear() {
 }
 let shopOpen = -1;
 function openShop(i) {
-  const shop = shopOf(i);
+  const shop = shopOf(i), K = SHOP_KINDS[shop.kind];
   shopOpen = i;
-  $('shopTitle').textContent = `🏪 ${shop.name}`;
+  $('shopTitle').textContent = `${K.icon} ${shop.name}`;
+  $('shopNote').textContent = `${K.what} Press a number to buy, or click.`;
   $('shopCoins').textContent = `You have 🪙 ${P.coins} ${P.coins === 1 ? 'coin' : 'coins'}.`;
   const box = $('shopItems'); box.innerHTML = '';
   shop.items.forEach((it, n) => {
-    const b = document.createElement('button'); b.type = 'button'; b.disabled = P.coins < it.price;
+    const have = !!it.id && S.owns(P, it);
+    const b = document.createElement('button'); b.type = 'button'; b.disabled = have || P.coins < it.price;
     const f = document.createElement('span'); f.className = 'face'; f.textContent = it.e;
     const nm = document.createElement('span'); nm.textContent = it.name;
     const pr = document.createElement('b'); pr.textContent = `🪙 ${it.price}`;
-    const k = document.createElement('small'); k.textContent = P.coins < it.price ? `${it.price - P.coins} more to go` : `press ${n + 1}`;
+    const k = document.createElement('small'); k.textContent = have ? '✓ you have it' : P.coins < it.price ? `${it.price - P.coins} more to go` : `press ${n + 1}`;
     b.append(f, nm, pr, k); b.onclick = () => buy(n);
     box.appendChild(b);
   });
@@ -1556,7 +1576,14 @@ function openShop(i) {
 }
 function buy(n) {
   const it = shopOf(shopOpen).items[n];
-  if (!it || P.coins < it.price) { beep(220, 0.14, 'triangle', 0.06); return; }
+  if (!it || P.coins < it.price || (it.id && S.owns(P, it))) { beep(220, 0.14, 'triangle', 0.06); return; }
+  if (it.id) { // wardrobe gear: owned for good, and put on right away
+    const g = S.itemById(it.id);
+    P.coins -= it.price; P.own.push(it.id); P.wear[g.slot] = it.id;
+    S.saveProfile(P); sendProfile(); sfx.coin(); hudAt = 0;
+    toast(`🛍️ You bought ${it.e} ${it.name}. It is in your wardrobe 🎒 and you have it on.`, 'gold');
+    return openShop(shopOpen);
+  }
   if (P.hand || myCarry()) { beep(220, 0.14, 'triangle', 0.06); toast('Your hands are full. Take that home first.'); return; }
   P.coins -= it.price;
   P.hand = { e: it.e, name: it.name }; // carried home by hand
@@ -1577,7 +1604,7 @@ function closeShop() { shopOpen = -1; $('shop').classList.add('hidden'); }
 $('shopDone').onclick = closeShop;
 addEventListener('keydown', e => {
   if (shopOpen < 0) return;
-  if (e.key >= '1' && e.key <= '3') buy(+e.key - 1);
+  if (e.key >= '1' && e.key <= '9') buy(+e.key - 1);
   else if (e.key === 'Tab' || e.key === 'Escape') closeShop();
   else return;
   e.preventDefault();
@@ -1737,7 +1764,6 @@ function tally(p, clean, errs, secs) {
     if (res.demoted) setTimeout(() => toast('Let\'s spend a little more time on the last keys.'), 900);
     if (res.shiftDone && P.pacing) setTimeout(() => { toast('🏁 Today\'s shift is done. Great work! Come back tomorrow for more. You can keep building for fun.', 'gold'); npc('shift'); }, 1800);
   }
-  for (const it of S.newUnlocks(P)) setTimeout(() => toast(`🎁 New in your wardrobe: ${it.e} ${it.name}`, 'gold'), 1400);
   if (S.rankOf(P).i !== rankBefore) { setTimeout(() => toast(`${S.rankOf(P).icon} You are now a ${S.rankOf(P).name}!`, 'gold'), 2200); sendProfile(); }
   if (P.fresh > 0) P.fresh--;
   S.saveProfile(P);
@@ -1759,7 +1785,7 @@ function context() {
   }
   const job = jobAt();
   if (job) return { base: `j${job.id}`, job, zone: -1 };
-  if (P.quest && errandMode() === 'door') { const d = doorAt(); if (d && errandLeft().includes(d)) return { base: 'q' + d, job: null, zone: -1 }; } // an errand's doorstep
+  if (P.quest && (errandMode() === 'door' || (errandMode() === 'gather' && P.quest.carry))) { const d = doorAt(); if (d && errandLeft().includes(d)) return { base: 'q' + d, job: null, zone: -1 }; } // an errand's doorstep
   const zone = zoneAt();
   if (zone >= 0) return { base: `s${st.d}:${zone}`, job: null, zone };
   // the monster is a place you walk to; it never takes over what you are doing
@@ -1840,7 +1866,7 @@ function updatePrompt() {
   else if (!inside && myCarry()) hint = homeNear() ? `🏡 Press Enter to carry ${propOf(myCarry()).e} into your house.` : `Press Enter to put ${propOf(myCarry()).e} down. Your house 🏡 is in ${district(0).name}.`;
   else if (!inside && !c.base && homeNear()) hint = '🏡 Your house. Press Enter to go in.';
   else if (nearProp) hint = `Press Enter to pick up ${propOf(nearProp).e}.`;
-  else if (!inside && !c.base && shopNear() >= 0) hint = `🏪 ${shopOf(shopNear()).name}. Press Enter to see what is for sale. You have 🪙 ${P.coins}.`;
+  else if (!inside && !c.base && shopNear() >= 0) hint = `${SHOP_KINDS[shopOf(shopNear()).kind].icon} ${shopOf(shopNear()).name}. Press Enter to see what is for sale. You have 🪙 ${P.coins}.`;
   $('hint').textContent = hint;
   return c.zone;
 }
@@ -2016,7 +2042,7 @@ function updateHud(now) {
   $('role').textContent = `Your job: ${r.icon} ${r.name}`;
   const q = P.quest;
   $('questChip').classList.toggle('hidden', !q);
-  if (q) { $('questChip').textContent = `${ERRANDS[q.k].icon} ${q.got.length}/${q.ids.length}`; $('questChip').title = `${ERRANDS[q.k].title}: still to visit ${errandLeft().map(id => missionFor(...id.split(':').map(Number)).who).join(', ')}`; }
+  if (q) { $('questChip').textContent = q.items ? `${ERRANDS[q.k].icon} ${q.have}/${GATHER_N}` : `${ERRANDS[q.k].icon} ${q.got.length}/${q.ids.length}`; $('questChip').title = `${ERRANDS[q.k].title}: still to visit ${errandLeft().map(id => missionFor(...id.split(':').map(Number)).who).join(', ')}`; }
   $('combo').style.width = Math.min(100, st.combo * 100) + '%';
   $('bossbar').classList.toggle('hidden', !st.boss);
   if (st.boss) { $('bosshp').style.width = st.boss.hp / st.boss.max * 100 + '%'; $('bosstxt').textContent = `TYPO MONSTER · ${Math.ceil(st.boss.left)}s`; }
@@ -2145,6 +2171,10 @@ function frame(now) {
       }
     }
   }
+  if (P.quest?.items && !inside && !P.quest.carry && !P.hand && !myCarry()) { // walking over one picks it up
+    const n = P.quest.items.findIndex(([x, y]) => Math.hypot(x - me.x, y - me.y) < 30);
+    if (n >= 0) { P.quest.items.splice(n, 1); P.quest.carry = true; sfx.load(); S.saveProfile(P); }
+  }
   if (auto && !dx && !dy) {
     const ax = auto.x - me.x, ay = auto.y - me.y, d = Math.hypot(ax, ay);
     if (d < (auto.job ? 40 : auto.path?.length ? 30 : 8)) auto = auto.path?.length ? { ...auto.path.shift(), path: auto.path, run: true } : null; else { dx = ax / d; dy = ay / d; }
@@ -2197,7 +2227,7 @@ function frame(now) {
   }
   // who carries what
   const mine = myCarry();
-  me.carry = inside?.hand ? inside.hand.e : P.hand ? P.hand.e : mine ? propOf(mine).e : '';
+  me.carry = inside?.hand ? inside.hand.e : P.hand ? P.hand.e : gatherCarry() ? gatherCarry() : mine ? propOf(mine).e : '';
   for (const o of others.values()) { const id = carriedBy(o.id); o.carry = id ? propOf(id).e : o.bag || ''; }
   if (inside && inside.keeping && inside.keeping !== mine) inside.keeping = '';
   if (mine && mine !== inside?.keeping && P.home.some(it => it.id === mine)) { P.home = P.home.filter(it => it.id !== mine); S.saveProfile(P); } // picked up from the house
@@ -2218,7 +2248,8 @@ function frame(now) {
   draw(ctx, {
     w: vw, h: vh, cam, st, t: now / 1000, me, others: liveOthers(now).filter(o => !o.inside), all: liveOthers(now),
     door: doorId, roomDone: id => roomDone(roomKey(id)),
-    nearProp, special, shopAt: shopOf,
+    nearProp, special, shopAt: shopOf, shopKinds: SHOP_KINDS,
+    loot: P.quest?.items && !inside ? P.quest.items.map(([x, y]) => ({ x, y, e: ERRANDS[P.quest.k].icon })) : [],
     marks: P.quest ? new Map(errandLeft().map(id => [id, ERRANDS[P.quest.k].icon])) : null,
     zone, job: curJob, weak: st.boss ? S.weakKeys(P, 4) : [], bossHit, fx,
   });
@@ -2279,12 +2310,12 @@ function openWardrobe() {
     const h = document.createElement('h3'); h.textContent = title; list.appendChild(h);
     const grid = document.createElement('div'); grid.className = 'items';
     for (const it of S.ITEMS.filter(i => i.slot === slot)) {
-      const ok = it.ok(P);
+      const ok = S.owns(P, it);
       const b = document.createElement('button');
       b.className = 'item' + (ok ? '' : ' locked') + (P.wear[slot] === it.id ? ' sel' : '');
       const e = document.createElement('span'); e.className = 'e'; e.textContent = ok ? (it.e || (slot === 'hat' ? '⛑️' : '–')) : '🔒';
       const t = document.createElement('span'); t.textContent = it.name;
-      const sm = document.createElement('small'); sm.textContent = ok ? '' : it.how; t.appendChild(sm);
+      const sm = document.createElement('small'); sm.textContent = ok ? '' : `🪙 ${it.price} at a ${SHOP_KINDS[slot].title}`; t.appendChild(sm);
       b.append(e, t);
       if (ok) b.onclick = () => { P.wear[slot] = it.id; S.saveProfile(P); sendProfile(); openWardrobe(); };
       grid.appendChild(b);
@@ -2406,4 +2437,4 @@ if (resume && P.name && P.placed) {
   join.focus();
 }
 if (P.name || resume) lookAhead(); // a returning player: start looking for the city right away
-window.__qq = { goHome, letter: id => startLetter(id), P, get inside() { return inside; }, get st() { return st; }, get net() { return net; }, me, T, CH, G, enter: id => enterBuilding(id), get engaged() { return engaged; }, get redo() { return redo; }, get host() { return host; }, others, roomKeyOf, S, matesHere, get vote() { return st.vote; }, district, party }; // for debugging in the console
+window.__qq = { goHome, errand: k => offerErrand(k), ERRANDS, letter: id => startLetter(id), P, get inside() { return inside; }, get st() { return st; }, get net() { return net; }, me, T, CH, G, enter: id => enterBuilding(id), get engaged() { return engaged; }, get redo() { return redo; }, get host() { return host; }, others, roomKeyOf, S, matesHere, get vote() { return st.vote; }, district, party }; // for debugging in the console

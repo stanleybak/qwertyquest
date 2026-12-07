@@ -124,24 +124,24 @@ function drawHouse(ctx, x, y, t, W, H) {
   ctx.fillStyle = '#c9a36b'; ctx.fillRect(x - 17, y - 1, 34, 5); // doormat
 }
 /** A shop: a striped awning, a big window with what is for sale, and a sign on the roof. */
-function drawShop(ctx, x, y, t, W, H, items) {
+function drawShop(ctx, x, y, t, W, H, items, K) {
   ctx.fillStyle = '#fdf6ec'; ctx.fillRect(x - W / 2, y - H, W, H);
   ctx.strokeStyle = '#7a6a5a'; ctx.lineWidth = 2; ctx.strokeRect(x - W / 2, y - H, W, H);
   ctx.fillStyle = '#2b2340'; rr(ctx, x - 52, y - H - 30, 104, 30, 6); ctx.fill(); // sign
-  ctx.fillStyle = '#ffd23d'; ctx.font = '800 18px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('SHOP', x + 10, y - H - 14);
-  emoji(ctx, '🪙', x - 30, y - H - 14 + Math.sin(t * 3) * 1.5, 18);
+  ctx.fillStyle = '#ffd23d'; ctx.font = '800 18px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(K.sign, x + 12, y - H - 14);
+  emoji(ctx, K.icon, x - 36, y - H - 14 + Math.sin(t * 3) * 1.5, 18);
   const wy = y - 56, ww = (W - 56) / 2; // two display windows, the door between them
   for (const [k, wx] of [[0, x - W / 2 + 8], [1, x + 20]]) {
     ctx.fillStyle = '#cfeeff'; ctx.fillRect(wx, wy, ww, 44);
     ctx.strokeStyle = '#7a6a5a'; ctx.lineWidth = 2; ctx.strokeRect(wx, wy, ww, 44);
-    const show = k ? items.slice(2) : items.slice(0, 2);
+    const show = k ? items.slice(2, 3) : items.slice(0, 2);
     show.forEach((it, n) => emoji(ctx, it.e, wx + ww * (n + 0.5) / show.length, wy + 25, k ? 30 : 24));
   }
   ctx.fillStyle = '#7fd0e8'; ctx.fillRect(x - 14, y - 44, 28, 44); ctx.strokeStyle = '#7a6a5a'; ctx.strokeRect(x - 14, y - 44, 28, 44); // glass door
   ctx.beginPath(); ctx.moveTo(x, y - 44); ctx.lineTo(x, y); ctx.stroke();
   const ay = y - H + 4, n = 9, sw = (W + 20) / n; // awning
   for (let k = 0; k < n; k++) {
-    ctx.fillStyle = k % 2 ? '#fff' : '#e5484d';
+    ctx.fillStyle = k % 2 ? '#fff' : K.color;
     ctx.beginPath(); ctx.moveTo(x - W / 2 - 10 + k * sw, ay); ctx.lineTo(x - W / 2 - 10 + (k + 1) * sw, ay); ctx.lineTo(x - W / 2 - 10 + (k + 1) * sw, ay + 18);
     ctx.arc(x - W / 2 - 10 + (k + 0.5) * sw, ay + 18, sw / 2, 0, Math.PI); ctx.fill();
   }
@@ -150,7 +150,7 @@ function drawBuilding(ctx, s, have, x, y, t, active) {
   const done = have >= s.need;
   if (done && s.sp) {
     ctx.fillStyle = '#0002'; ctx.beginPath(); ctx.ellipse(x, y, s.w / 2 + 12, 14, 0, 0, 7); ctx.fill();
-    return s.sp === 'home' ? drawHouse(ctx, x, y, t, s.w, s.floors * FLOOR_H) : drawShop(ctx, x, y, t, s.w, s.floors * FLOOR_H, s.items);
+    return s.sp === 'home' ? drawHouse(ctx, x, y, t, s.w, s.floors * FLOOR_H) : drawShop(ctx, x, y, t, s.w, s.floors * FLOOR_H, s.items, s.K);
   }
   const W = s.w, H = s.floors * FLOOR_H, built = H * Math.min(1, have / s.need);
   ctx.fillStyle = '#0002';
@@ -353,7 +353,7 @@ export function draw(ctx, v) {
     if (Math.abs(D.cx - cam.x) > w / 2 + CELL_W || Math.abs(D.cy - cam.y) > h / 2 + CELL_H) continue;
     D.sites.forEach((s0, k) => {
       const sp0 = v.special(i, k); // the house and the shops have a look of their own
-      const s = !sp0 ? s0 : sp0 === 'home' ? { ...s0, sp: sp0, floors: 3, w: 132, hue: 42 } : { ...s0, sp: sp0, floors: 3, w: 176, hue: 30, items: v.shopAt(i).items };
+      const s = !sp0 ? s0 : sp0 === 'home' ? { ...s0, sp: sp0, floors: 3, w: 132, hue: 42 } : { ...s0, sp: sp0, floors: 3, w: 176, hue: 30, items: v.shopAt(i).items, K: v.shopKinds[v.shopAt(i).kind] };
       const have = i < st.d ? s.need : st.have[k];
       if (i === st.d && have < s.need) drawZone(ctx, sx(s.x), sy(s.y + 48), v.zone === k, t);
       const id = `${i}:${k}`;
@@ -362,7 +362,7 @@ export function draw(ctx, v) {
         drawBuilding(ctx, s, have, sx(s.x), sy(s.y), t, i === st.d);
         if (have < s.need && v.special(i, k)) { // what this one will be
           const sp = v.special(i, k), by = sy(s.y) - Math.max(1, Math.ceil(s.floors * have / s.need)) * FLOOR_H - 34;
-          ctx.globalAlpha = 0.75; emoji(ctx, sp === 'home' ? '🏡' : '🏪', sx(s.x), by, 30); ctx.globalAlpha = 1;
+          ctx.globalAlpha = 0.75; emoji(ctx, sp === 'home' ? '🏡' : s.K.icon, sx(s.x), by, 30); ctx.globalAlpha = 1;
         }
         if (have >= s.need) { // a neighbor inside needs help, or has been helped
           const sp = v.special(i, k);
@@ -390,6 +390,10 @@ export function draw(ctx, v) {
       } });
     });
   }
+  for (const o of v.loot || []) things.push({ y: o.y, f: () => { // an errand's things to gather
+    ctx.fillStyle = '#fff6a8cc'; ctx.beginPath(); ctx.ellipse(sx(o.x), sy(o.y) + 2, 22, 9, 0, 0, 7); ctx.fill();
+    emoji(ctx, o.e, sx(o.x), sy(o.y) - 14 - Math.abs(Math.sin(t * 4 + o.x)) * 5, 32);
+  } });
   for (let i = 0; i <= st.d; i++) {
     const D = district(i);
     if (Math.abs(D.cx - cam.x) > w / 2 + CELL_W || Math.abs(D.cy - cam.y) > h / 2 + CELL_H) continue;

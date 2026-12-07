@@ -61,40 +61,44 @@ function wordsUpTo(step) {
 
 // ---------- cosmetics ----------
 // Earned with streaks, accurate lessons and days played. Never with speed.
+// Wardrobe gear is bought with coins in the shops. `ok` is how it was earned before the shops came:
+// it is only used once, to let a player keep what they had already earned.
 export const ITEMS = [
   { id: 'h0', slot: 'hat', e: '', name: 'Hard hat', how: 'Yours from the start', ok: () => true },
-  { id: 'h1', slot: 'hat', e: '🧢', name: 'Cap', how: '10 clean loads in a row', ok: p => p.bestStreak >= 10 },
-  { id: 'h2', slot: 'hat', e: '🎩', name: 'Top hat', how: '3 three-star lessons', ok: p => p.stars3 >= 3 },
-  { id: 'h3', slot: 'hat', e: '🤠', name: 'Cowboy hat', how: '25 clean loads in a row', ok: p => p.bestStreak >= 25 },
-  { id: 'h4', slot: 'hat', e: '🎓', name: 'Grad cap', how: '10 three-star lessons', ok: p => p.stars3 >= 10 },
-  { id: 'h6', slot: 'hat', e: '🪖', name: 'Rescue helmet', how: 'Help fix 5 city problems', ok: p => p.thanks >= 5 },
-  { id: 'h5', slot: 'hat', e: '👑', name: 'Crown', how: 'Become mayor', ok: p => p.stars3 >= 25 },
-  { id: 'h7', slot: 'hat', e: '🥷', name: 'Ninja mask', how: 'Finish 5 tricky key practices', drill: 5, ok: p => p.drills >= 5 },
+  { id: 'h1', price: 10, slot: 'hat', e: '🧢', name: 'Cap', how: '10 clean loads in a row', ok: p => p.bestStreak >= 10 },
+  { id: 'h2', price: 20, slot: 'hat', e: '🎩', name: 'Top hat', how: '3 three-star lessons', ok: p => p.stars3 >= 3 },
+  { id: 'h3', price: 30, slot: 'hat', e: '🤠', name: 'Cowboy hat', how: '25 clean loads in a row', ok: p => p.bestStreak >= 25 },
+  { id: 'h4', price: 40, slot: 'hat', e: '🎓', name: 'Grad cap', how: '10 three-star lessons', ok: p => p.stars3 >= 10 },
+  { id: 'h6', price: 25, slot: 'hat', e: '🪖', name: 'Rescue helmet', how: 'Help fix 5 city problems', ok: p => p.thanks >= 5 },
+  { id: 'h5', price: 90, slot: 'hat', e: '👑', name: 'Crown', how: 'Become mayor', ok: p => p.stars3 >= 25 },
+  { id: 'h7', price: 50, slot: 'hat', e: '🥷', name: 'Ninja mask', how: 'Finish 5 tricky key practices', drill: 5, ok: p => p.drills >= 5 },
   { id: 't0', slot: 'tool', e: '🔨', name: 'Hammer', how: 'Yours from the start', ok: () => true },
-  { id: 't1', slot: 'tool', e: '🔧', name: 'Wrench', how: '5 clean loads in a row', ok: p => p.bestStreak >= 5 },
-  { id: 't2', slot: 'tool', e: '🪚', name: 'Saw', how: '2 three-star lessons', ok: p => p.stars3 >= 2 },
-  { id: 't3', slot: 'tool', e: '🖌️', name: 'Paintbrush', how: '8 three-star lessons', ok: p => p.stars3 >= 8 },
-  { id: 't4', slot: 'tool', e: '🪄', name: 'Magic wand', how: '60 clean loads in a row', ok: p => p.bestStreak >= 60 },
-  { id: 't5', slot: 'tool', e: '🎯', name: 'Bullseye', how: 'Finish 3 tricky key practices', drill: 3, ok: p => p.drills >= 3 },
+  { id: 't1', price: 8, slot: 'tool', e: '🔧', name: 'Wrench', how: '5 clean loads in a row', ok: p => p.bestStreak >= 5 },
+  { id: 't2', price: 15, slot: 'tool', e: '🪚', name: 'Saw', how: '2 three-star lessons', ok: p => p.stars3 >= 2 },
+  { id: 't3', price: 25, slot: 'tool', e: '🖌️', name: 'Paintbrush', how: '8 three-star lessons', ok: p => p.stars3 >= 8 },
+  { id: 't4', price: 70, slot: 'tool', e: '🪄', name: 'Magic wand', how: '60 clean loads in a row', ok: p => p.bestStreak >= 60 },
+  { id: 't5', price: 30, slot: 'tool', e: '🎯', name: 'Bullseye', how: 'Finish 3 tricky key practices', drill: 3, ok: p => p.drills >= 3 },
   { id: 'p0', slot: 'pet', e: '', name: 'No pet', how: '', ok: () => true },
-  { id: 'p1', slot: 'pet', e: '🐤', name: 'Chick', how: 'Play on 2 different days', ok: p => p.days >= 2 },
-  { id: 'p2', slot: 'pet', e: '🐶', name: 'Puppy', how: '15 clean loads in a row', ok: p => p.bestStreak >= 15 },
-  { id: 'p3', slot: 'pet', e: '🐱', name: 'Kitten', how: '5 three-star lessons', ok: p => p.stars3 >= 5 },
-  { id: 'p4', slot: 'pet', e: '🐢', name: 'Turtle', how: 'A lesson with no mistakes', ok: p => p.perfect >= 1 },
-  { id: 'p5', slot: 'pet', e: '🦖', name: 'Dino', how: '40 clean loads in a row', ok: p => p.bestStreak >= 40 },
-  { id: 'p6', slot: 'pet', e: '🦄', name: 'Unicorn', how: '20 three-star lessons', ok: p => p.stars3 >= 20 },
-  { id: 'p7', slot: 'pet', e: '🐕‍🦺', name: 'Rescue dog', how: 'Help fix 20 city problems', ok: p => p.thanks >= 20 },
-  { id: 'p8', slot: 'pet', e: '🦉', name: 'Wise owl', how: 'Finish a tricky key practice', drill: 1, ok: p => p.drills >= 1 },
-  { id: 'p9', slot: 'pet', e: '🕊️', name: 'Messenger dove', how: 'Finish an errand around town', ok: p => p.errands >= 1 },
+  { id: 'p1', price: 12, slot: 'pet', e: '🐤', name: 'Chick', how: 'Play on 2 different days', ok: p => p.days >= 2 },
+  { id: 'p2', price: 30, slot: 'pet', e: '🐶', name: 'Puppy', how: '15 clean loads in a row', ok: p => p.bestStreak >= 15 },
+  { id: 'p3', price: 30, slot: 'pet', e: '🐱', name: 'Kitten', how: '5 three-star lessons', ok: p => p.stars3 >= 5 },
+  { id: 'p4', price: 20, slot: 'pet', e: '🐢', name: 'Turtle', how: 'A lesson with no mistakes', ok: p => p.perfect >= 1 },
+  { id: 'p5', price: 60, slot: 'pet', e: '🦖', name: 'Dino', how: '40 clean loads in a row', ok: p => p.bestStreak >= 40 },
+  { id: 'p6', price: 100, slot: 'pet', e: '🦄', name: 'Unicorn', how: '20 three-star lessons', ok: p => p.stars3 >= 20 },
+  { id: 'p7', price: 45, slot: 'pet', e: '🐕‍🦺', name: 'Rescue dog', how: 'Help fix 20 city problems', ok: p => p.thanks >= 20 },
+  { id: 'p8', price: 35, slot: 'pet', e: '🦉', name: 'Wise owl', how: 'Finish a tricky key practice', drill: 1, ok: p => p.drills >= 1 },
+  { id: 'p9', price: 25, slot: 'pet', e: '🕊️', name: 'Messenger dove', how: 'Finish an errand around town', ok: p => p.errands >= 1 },
   { id: 'r0', slot: 'ride', e: '', name: 'On foot', how: '', ok: () => true },
-  { id: 'r1', slot: 'ride', e: '🛴', name: 'Scooter', how: '20 clean loads in a row', ok: p => p.bestStreak >= 20 },
-  { id: 'r2', slot: 'ride', e: '🛹', name: 'Skateboard', how: '7 three-star lessons', ok: p => p.stars3 >= 7 },
-  { id: 'r3', slot: 'ride', e: '🚲', name: 'Bike', how: 'Play on 5 different days', ok: p => p.days >= 5 },
-  { id: 'r4', slot: 'ride', e: '🚜', name: 'Tractor', how: '15 three-star lessons', ok: p => p.stars3 >= 15 },
-  { id: 'r6', slot: 'ride', e: '🛺', name: 'Delivery cart', how: 'Finish 4 errands around town', ok: p => p.errands >= 4 },
-  { id: 'r5', slot: 'ride', e: '🚀', name: 'Rocket', how: 'Finish 8 tricky key practices', drill: 8, ok: p => p.drills >= 8 },
+  { id: 'r1', price: 25, slot: 'ride', e: '🛴', name: 'Scooter', how: '20 clean loads in a row', ok: p => p.bestStreak >= 20 },
+  { id: 'r2', price: 35, slot: 'ride', e: '🛹', name: 'Skateboard', how: '7 three-star lessons', ok: p => p.stars3 >= 7 },
+  { id: 'r3', price: 45, slot: 'ride', e: '🚲', name: 'Bike', how: 'Play on 5 different days', ok: p => p.days >= 5 },
+  { id: 'r4', price: 70, slot: 'ride', e: '🚜', name: 'Tractor', how: '15 three-star lessons', ok: p => p.stars3 >= 15 },
+  { id: 'r6', price: 55, slot: 'ride', e: '🛺', name: 'Delivery cart', how: 'Finish 4 errands around town', ok: p => p.errands >= 4 },
+  { id: 'r5', price: 120, slot: 'ride', e: '🚀', name: 'Rocket', how: 'Finish 8 tricky key practices', drill: 8, ok: p => p.drills >= 8 },
 ];
 export const itemById = id => ITEMS.find(i => i.id === id);
+/** Does this player have this piece of gear? The four plain ones are everybody's. */
+export const owns = (p, it) => !it.price || p.own.includes(it.id);
 const RANKS = [[0, 'Apprentice', '🔰'], [3, 'Builder', '🧱'], [10, 'Architect', '📐'], [25, 'Mayor', '🏛️']];
 export function rankOf(p) {
   let r = 0;
@@ -118,6 +122,7 @@ export function loadProfile() {
     layout: 'qwerty', other: null,
   }, p || {});
   if (p.crane > 0) { p.coins += p.crane; p.crane = 0; } // cranes became coins
+  if (!Array.isArray(p.own)) p.own = ITEMS.filter(i => i.price && i.ok(p)).map(i => i.id); // gear earned before it was sold in shops is kept
   if (!p.volSet) p.vol = 0.5; // nobody picked a volume on this device yet: start in the middle
   setLayout(p.layout);
   rollDay(p);
@@ -134,13 +139,6 @@ export function saveProfile(p) {
   try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* storage full or blocked */ }
 }
 export function resetProfile() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } }
-
-/** Newly earned cosmetics since last check. */
-export function newUnlocks(p) {
-  const out = ITEMS.filter(i => !p.seen.includes(i.id) && i.ok(p));
-  out.forEach(i => p.seen.push(i.id));
-  return out;
-}
 
 // ---------- per-key tracking ----------
 const keyId = ch => (ch === ' ' ? 'space' : ch.toLowerCase());
