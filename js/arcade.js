@@ -3,12 +3,18 @@
 // up while the typing is right and slow down when it is wrong, so nobody is
 // ever left behind by them.
 //   beat: a tune scrolls in, one letter per note; the right key plays the note.
+//         A tune played with no slips leads on to the next one, up to three.
 //   rain: letters fall; type one to pop it before it lands.
 //   pop:  words float up on balloons; type a whole word to pop it.
 const W = 680, H = 360, LINE = 120;
-// Ode to Joy, as steps of the scale from C
-const SONG = [2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 2, 1, 1, 2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 1, 0, 0];
-const FREQ = [262, 294, 330, 349, 392];
+// Three old tunes, as steps of the scale from C
+const SONGS = [
+  ['Ode to Joy', [2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 2, 1, 1, 2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 1, 0, 0]],
+  ['Mary Had a Little Lamb', [2, 1, 0, 1, 2, 2, 2, 1, 1, 1, 2, 4, 4, 2, 1, 0, 1, 2, 2, 2, 2, 1, 1, 2, 1, 0]],
+  ['Twinkle, Twinkle, Little Star', [0, 0, 4, 4, 5, 5, 4, 3, 3, 2, 2, 1, 1, 0, 4, 4, 3, 3, 2, 2, 1, 4, 4, 3, 3, 2, 2, 1, 0, 0, 4, 4, 5, 5, 4, 3, 3, 2, 2, 1, 1, 0]],
+];
+const FREQ = [262, 294, 330, 349, 392, 440];
+const tune = k => SONGS[k][1].map((n, i) => ({ n, c: letter(), x: 320 + i * 112 }));
 export const GAMES = { beat: ['🎵', 'Key Beat', '#e5484d'], rain: ['🌧️', 'Letter Rain', '#2f7de1'], pop: ['🎈', 'Balloon Pop', '#2fae66'] };
 let A = null;
 const rnd = a => a[(Math.random() * a.length) | 0];
@@ -24,14 +30,15 @@ export function start(kind, cv, o) {
 }
 export function stop() { A = null; }
 function reset() {
-  Object.assign(A, { t: 0, score: 0, hits: 0, miss: 0, speed: 1, over: false, best: 0, flash: 0, bad: 0, items: [], spawn: 0, buf: '', hearts: 5, left: 60 });
-  if (A.kind === 'beat') A.items = SONG.map((n, i) => ({ n, c: letter(), x: 320 + i * 112 }));
+  Object.assign(A, { t: 0, score: 0, hits: 0, miss: 0, speed: 1, over: false, best: 0, flash: 0, bad: 0, items: [], spawn: 0, buf: '', hearts: 5, left: 60, song: 0, note: 0, next: 0 });
+  if (A.kind === 'beat') A.items = tune(0);
 }
 /** Enter: play again once a game is over. */
 export function enter() { if (A && A.over) reset(); }
+export const isOver = () => !!A && A.over;
 function hit() { A.hits++; A.speed = Math.min(2.6, A.speed + 0.05); A.flash = 0.15; }
 function slip(want) {
-  A.miss++; A.speed = Math.max(0.6, A.speed * 0.82); A.bad = 0.25;
+  A.miss++; A.speed = Math.max(0.6, A.speed * (A.kind === 'beat' ? 0.82 : 0.92)); A.bad = 0.25; // a slip costs a little speed
   A.o.beep(150, 0.15, 'sawtooth', 0.06);
   if (want) A.o.onKey(want, false);
 }
@@ -42,7 +49,7 @@ export function key(ch) {
     const f = A.items[0];
     if (!f || f.x > W - 20) return; // not on the screen yet
     if (ch !== f.c) return slip(f.c);
-    A.items.shift(); hit(); A.score++;
+    A.items.shift(); hit(); A.score++; A.note++;
     A.o.beep(FREQ[f.n], 0.4, 'triangle', 0.13); A.o.onKey(ch, true);
   } else if (A.kind === 'rain') {
     const low = A.items.filter(d => d.c === ch).sort((a, b) => b.y - a.y)[0];
@@ -67,7 +74,13 @@ function update(dt) {
   A.t += dt; A.flash = Math.max(0, A.flash - dt); A.bad = Math.max(0, A.bad - dt);
   if (A.kind === 'beat') {
     const f = A.items[0];
-    if (!f) return finish();
+    if (!f) { // the tune is over: no slips at all earns the next one
+      if (A.miss || A.song >= SONGS.length - 1) return finish();
+      A.song++; A.note = 0; A.next = 2.5; A.items = tune(A.song);
+      [784, 988, 1175].forEach((q, i) => A.o.beep(q, 0.14, 'triangle', 0.09, i * 0.09));
+      return;
+    }
+    if (A.next > 0) { A.next -= dt; return; }
     if (f.x > LINE) { const dx = Math.min(f.x - LINE, 95 * A.speed * dt); for (const n of A.items) n.x -= dx; }
     else A.speed = Math.max(0.6, A.speed - 0.3 * dt); // the tune waits for the note, and the tempo sags
     return;
@@ -96,7 +109,7 @@ function draw() {
   c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = '#fff'; c.font = '800 18px system-ui';
   c.fillText(`${icon} ${name}`, 14, 20);
   c.textAlign = 'right';
-  c.fillText(A.kind === 'beat' ? `♪ ${A.hits} of ${SONG.length}` : `score ${A.score}   ${A.kind === 'rain' ? '💧'.repeat(Math.max(0, A.hearts)) + '   ' : ''}${Math.max(0, Math.ceil(A.left))}s`, W - 14, 20);
+  c.fillText(A.kind === 'beat' ? `song ${A.song + 1} of ${SONGS.length}   ♪ ${A.note} of ${SONGS[A.song][1].length}` : `score ${A.score}   ${A.kind === 'rain' ? '💧'.repeat(Math.max(0, A.hearts)) + '   ' : ''}${Math.max(0, Math.ceil(A.left))}s`, W - 14, 20);
   // the tempo: it climbs with every right key
   c.fillStyle = '#ffffff22'; c.fillRect(W / 2 - 90, 13, 180, 14);
   c.fillStyle = color; c.fillRect(W / 2 - 90, 13, 180 * (A.speed - 0.6) / 2, 14);
@@ -113,7 +126,8 @@ function draw() {
       c.fillStyle = '#1b1530'; c.font = `800 26px ${mono}`; c.textAlign = 'center'; c.fillText(n.c.toUpperCase(), n.x, y + 1);
     });
     c.fillStyle = '#ffffffaa'; c.font = '600 15px system-ui'; c.textAlign = 'center';
-    c.fillText('Press the letter on the first note to play it. Right keys speed the tune up.', W / 2, H - 40);
+    c.fillText(`${SONGS[A.song][0]}: play it with no slips to hear the next song.`, W / 2, H - 40);
+    if (A.next > 0) { c.fillStyle = '#ffd23d'; c.font = '800 30px system-ui'; c.fillText(`⭐ Perfect! Next: ${SONGS[A.song][0]}`, W / 2, 62); }
   } else if (A.kind === 'rain') {
     c.fillStyle = '#2c3f66'; c.fillRect(0, H - 30, W, 30);
     for (const d of A.items) {
@@ -141,7 +155,8 @@ function draw() {
     c.fillText(A.score >= A.best ? '⭐ A new best!' : `Your best: ${A.best}`, W / 2, H / 2 + 6);
     const all = A.hits + A.miss;
     c.fillStyle = '#ffffffcc'; c.font = '600 16px system-ui';
-    c.fillText(`${all ? Math.round(A.hits / all * 100) : 100}% of your keys were right.   Press Enter to play again, or Tab to quit.`, W / 2, H / 2 + 50);
+    if (A.kind === 'beat') c.fillText(A.miss ? 'Play a song with no slips and the next song comes on.' : '🏆 All three songs with no slips!', W / 2, H / 2 + 82);
+    c.fillText(`${all ? Math.round(A.hits / all * 100) : 100}% of your keys were right.   Press Enter to play again for 🪙 1, or Tab to quit.`, W / 2, H / 2 + 50);
   }
 }
 function loop(now) {
@@ -150,3 +165,4 @@ function loop(now) {
   if (!A.over) update(dt);
   if (A) { draw(); requestAnimationFrame(loop); }
 }
+export const state = () => A; // for debugging in the console

@@ -1,7 +1,7 @@
 // QwertyQuest: screens, input, the typing engine, and the frame loop.
 import * as S from './skill.js';
 import { Net, findRoom } from './net.js';
-import { Host, newState, loadWorlds, saveWorld, dropWorld, legacyWorld, roomKeyOf, toMask, district, ZONE_R, JOBS, onRiver, walkable, cellOf, propOf, homeSpot, shopOf } from './world.js';
+import { Host, newState, loadWorlds, saveWorld, dropWorld, legacyWorld, roomKeyOf, toMask, district, ZONE_R, JOBS, onRiver, walkable, cellOf, propOf, homeSpot, shopOf, cellPath, special, HOME_K, SHOP_K } from './world.js';
 import * as Voice from './voice.js';
 import { missionFor, drawInterior, nearSpot, isFinale, setMix } from './missions.js';
 import { draw, drawPlayer, COLORS } from './render.js';
@@ -53,6 +53,7 @@ const sfx = {
   key: () => beep(620 + Math.random() * 60, 0.04, 'triangle', 0.03),
   bad: () => beep(150, 0.16, 'sawtooth', 0.06),
   load: () => { beep(660, 0.08); beep(880, 0.1, 'sine', 0.08, 0.07); },
+  coin: () => { beep(988, 0.07, 'square', 0.035); beep(1319, 0.32, 'square', 0.035, 0.07); beep(2637, 0.3, 'sine', 0.02, 0.07); }, // two bright notes, like a coin dropping in
   win: () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.16, 'triangle', 0.09, i * 0.1)),
 };
 // Speech uses whatever voices the device has. Pick the most natural English one.
@@ -547,7 +548,7 @@ function finishRoom() {
   P.thanks++;
   toast(`❤️ ${inside.m.who} says thank you!`, 'gold');
   sfx.win(); npc(`m_${inside.m.id}_done`); inside.talk = 7;
-  if (inside.m.game === 'team') { P.coins += 6; setTimeout(() => toast('🪙 The whole team earns 6 coins each!', 'gold'), 1200); }
+  if (inside.m.game === 'team') { P.coins += 6; setTimeout(() => { toast('🪙 You did it together! Everyone gets 6 more coins.', 'gold'); sfx.coin(); }, 1200); }
   const g = inside.g, rival = inside.m.rival;
   if (rival && g.raced && !g.lost) { // won the race
     g.lost = true; P.ease = Math.max(0, (P.ease || 0) - 0.1);
@@ -791,7 +792,7 @@ const missionAt = id => missionFor(...id.split(':').map(Number));
 function errandSpots() {
   const out = [];
   for (let i = 0; i <= st.d; i++) for (let k = 0; k < 6; k++) {
-    if (missionFor(i, k).game !== 'team' && (i < st.d || st.have[k] >= district(i).sites[k].need) && roomDone(roomKeyOf(i, k)) && !jobIn(`${i}:${k}`)) out.push(`${i}:${k}`);
+    if (missionFor(i, k).game !== 'team' && !special(i, k) && (i < st.d || st.have[k] >= district(i).sites[k].need) && roomDone(roomKeyOf(i, k)) && !jobIn(`${i}:${k}`)) out.push(`${i}:${k}`);
   }
   return out;
 }
@@ -985,7 +986,7 @@ function other(id) {
 }
 function grant(t) {
   if (t === 0) { P.shields = Math.min(3, P.shields + 1); toast('🛡️ Shield! Your next slip is forgiven.'); }
-  else if (t === 1) { P.coins += 3; toast('🪙 You found 3 coins! Spend them in a shop.'); }
+  else if (t === 1) { P.coins += 3; sfx.coin(); toast('🪙 You found 3 coins! Spend them in a shop.'); }
   else { bootsUntil = performance.now() + 30000; toast('👟 Speedy boots for 30 seconds!'); }
   sfx.load();
 }
@@ -1075,7 +1076,7 @@ const handlers = {
       o.in = o.inside && typeof data[6] === 'string' ? data[6].slice(0, 12) : ''; o.tix = +data[7] || 0; o.tiy = +data[8] || 0;
       o.want = o.in && Number.isInteger(data[9]) ? data[9] : -1; o.scene = typeof data[10] === 'string' ? data[10].slice(0, 8) : '';
       o.seenStr = o.scene === 'maze' && typeof data[11] === 'string' ? data[11].slice(0, 48) : ''; // what they have explored of a maze
-      o.typing = typeof data[12] === 'string' ? data[12].slice(0, 20) : ''; o.tpos = Math.max(0, data[13] | 0); // what they are typing, and how far along
+      o.typing = typeof data[12] === 'string' ? data[12].slice(0, 20) : ''; o.tpos = Math.max(0, data[13] | 0); o.bag = typeof data[14] === 'string' ? data[14].slice(0, 8) : ''; // what they are typing, and how far along
       if (o.in !== was || o.scene !== wasScene) { o.ix = o.tix; o.iy = o.tiy; }
       if (!o.seen) { o.x = o.tx; o.y = o.ty; o.seen = true; }
       o.at = performance.now();
@@ -1365,6 +1366,7 @@ function sendPos() {
     m[12] = (from ? '…' : '') + word.slice(from, from + 16 + (word.length <= 18 ? 2 : 0)) + (from + 16 < word.length && word.length > 18 ? '…' : '');
     m[13] = at - from + (from ? 1 : 0);
   }
+  if (P.hand && !inside) m[14] = P.hand.e; // a thing from a shop, on its way home
   const k = m.join(), now = performance.now();
   if (now - lastMe > 8000) { lastMe = now; net.broadcast('me', profileMsg()); } // names reach anyone who missed the first hello
   if (k === lastPos && now - lastPosAt < 1000) return;
@@ -1426,13 +1428,16 @@ function doorAt() {
 // work inside a building counts for everyone. Keys name the neighbor too, so a
 // building never inherits another one's progress.
 const rooms = () => (st.rooms ||= {});
-const roomDone = key => toMask(key, rooms()[key]) === 63;
+const roomDone = key => { const [i, k] = key.split(':'); return !!special(+i, +k) || toMask(key, rooms()[key]) === 63; }; // the house and the shops have no neighbor to help
+/** Is building k of neighborhood i finished? */
+const builtAt = (i, k) => i < st.d || (i === st.d && st.have[k] >= district(i).sites[k].need);
 const bits = m => { let n = 0; for (let b = 0; b < 6; b++) n += m >> b & 1; return n; };
 const roomKey = id => { const [i, k] = id.split(':').map(Number); return roomKeyOf(i, k); };
 /** The fire or leak in building `id`, if there is one. Those are solved indoors. */
 const jobIn = id => (st.jobs || []).find(j => j.site != null && `${j.d}:${j.site}` === id);
 function enterBuilding(id) {
   const [i, k] = id.split(':').map(Number);
+  if (special(i, k)) return special(i, k) === 'home' ? enterHome() : openShop(i);
   const m = missionFor(i, k);
   const job = jobIn(id);
   let mask = toMask(roomKey(id), rooms()[roomKey(id)]);
@@ -1492,7 +1497,7 @@ const HOME_M = { id: 'home', who: '', face: '', title: 'Your house', ask: '', th
 /** The id of the thing a player is carrying, or ''. */
 const carriedBy = pid => Object.keys(st.held || {}).find(id => st.held[id] === pid) || '';
 const myCarry = () => carriedBy(net.selfId);
-const homeNear = () => { const h = homeSpot(); return Math.hypot(me.x - h.x, (me.y - h.y - 16) / 0.6) < ZONE_R; };
+const homeNear = () => { const h = homeSpot(); return builtAt(0, HOME_K) && Math.hypot(me.x - h.x, (me.y - h.y - 16) / 0.6) < ZONE_R; };
 /** The loose thing the player is standing by, if any. */
 function propNear() {
   let best = '', bd = 50;
@@ -1507,6 +1512,10 @@ function propNear() {
 function enterHome() {
   inside = { id: HOME_ID, m: HOME_M, placed: 6, mask: 63, want: -1, last: -1, fin: true, pop: 1, x: 0.88, y: 0.4, talk: 0, wig: null, near: null, job: 0, out: new Set(), nearF: -1, g: { path: [], labels: {} }, perm: null, peek: 0, keeping: '', room: 0, hand: null };
   for (const it of P.home) delete it.held;
+  if (P.hand) { // something just bought comes in with the player
+    const it = { id: 'b' + Date.now().toString(36), e: P.hand.e, x: 0.8, y: 0.5, r: 0, held: true };
+    P.home.push(it); inside.hand = it; P.hand = null; S.saveProfile(P);
+  }
   auto = null; held.clear(); stopTyping();
 }
 /** The thing in the house the player is standing by. */
@@ -1524,6 +1533,7 @@ function shopNear() {
   const i = cellOf(me.x, me.y);
   if (i === undefined || i > st.d) return -1;
   const s = shopOf(i);
+  if (!s || !builtAt(i, SHOP_K)) return -1;
   return Math.hypot(me.x - s.x, (me.y - s.y - 16) / 0.6) < ZONE_R ? i : -1;
 }
 let shopOpen = -1;
@@ -1542,17 +1552,26 @@ function openShop(i) {
     b.append(f, nm, pr, k); b.onclick = () => buy(n);
     box.appendChild(b);
   });
-  $('shop').classList.remove('hidden'); held.clear();
+  $('shop').classList.remove('hidden'); held.clear(); auto = null;
 }
 function buy(n) {
   const it = shopOf(shopOpen).items[n];
   if (!it || P.coins < it.price) { beep(220, 0.14, 'triangle', 0.06); return; }
+  if (P.hand || myCarry()) { beep(220, 0.14, 'triangle', 0.06); toast('Your hands are full. Take that home first.'); return; }
   P.coins -= it.price;
-  const mine = P.home.filter(x => String(x.id)[0] === 'b').length; // spread new arrivals along the front room
-  P.home.push({ id: 'b' + Date.now().toString(36) + n, e: it.e, x: 0.3 + (mine % 6) * 0.1, y: mine % 2 ? 0.75 : 0.45, r: 0 });
-  S.saveProfile(P); sfx.win(); hudAt = 0;
-  toast(`🛍️ You bought ${it.e} ${it.name}. It is waiting in your house.`, 'gold');
-  openShop(shopOpen);
+  P.hand = { e: it.e, name: it.name }; // carried home by hand
+  S.saveProfile(P); sfx.coin(); hudAt = 0;
+  toast(`🛍️ You bought ${it.e} ${it.name}. Carry it home: press H to walk there.`, 'gold');
+  closeShop();
+}
+/** H on the map: hurry home, through the opened neighborhoods. */
+function goHome() {
+  if (!builtAt(0, HOME_K)) { toast('🏡 Your house is not built yet. It is the first building here.'); return; }
+  const h = homeSpot(), from = cellOf(me.x, me.y);
+  const path = from === undefined ? [] : cellPath(from, 0, st.d).map(i => { const D = district(i); return { x: D.cx, y: D.cy + 45 }; });
+  path.push({ x: h.x, y: h.y + 16 });
+  auto = { ...path.shift(), path, run: true };
+  sfx.key();
 }
 function closeShop() { shopOpen = -1; $('shop').classList.add('hidden'); }
 $('shopDone').onclick = closeShop;
@@ -1568,7 +1587,13 @@ addEventListener('keydown', e => {
 const ARCADES = ['beat', 'rain', 'pop'], ARC_X = [0.25, 0.5, 0.75];
 /** The machine the player is standing at, or -1. */
 const arcadeNear = () => (inside.room === 1 && inside.y < 0.35 ? ARC_X.findIndex(x => Math.abs(x - inside.x) < 0.08) : -1);
+/** Every arcade game costs a coin. */
+function payArcade() {
+  if (P.coins < 1) { beep(220, 0.14, 'triangle', 0.06); toast('🕹️ A game costs 🪙 1 coin. Earn some by typing in the city.'); return false; }
+  P.coins--; hudAt = 0; S.saveProfile(P); sfx.coin(); return true;
+}
 function openArcade(i) {
+  if (!payArcade()) return;
   const kind = ARCADES[i];
   let hard = S.troubleKeys(P, 4); if (!hard.length) hard = S.weakKeys(P, 4);
   hard = hard.filter(c => c !== ' ');
@@ -1578,7 +1603,7 @@ function openArcade(i) {
   let words = S.arcadeWords(P, hard);
   if (words.length < 6) { const pool = [...hard, ...easy]; words = Array.from({ length: 20 }, () => [0, 1, 2].map(() => pool[(Math.random() * pool.length) | 0]).join('')); } // too few real words yet
   $('arcTitle').textContent = `${Arcade.GAMES[kind][0]} ${Arcade.GAMES[kind][1]}`;
-  $('arcBest').textContent = `Your best: ${P.arc?.[kind] | 0}` + (hard.length ? `   ·   your tricky keys: ${hard.map(c => c.toUpperCase()).join(' ')}` : '');
+  $('arcBest').textContent = `You have 🪙 ${P.coins}   ·   your best: ${P.arc?.[kind] | 0}` + (hard.length ? `   ·   your tricky keys: ${hard.map(c => c.toUpperCase()).join(' ')}` : '');
   $('arcade').classList.remove('hidden'); held.clear();
   Arcade.start(kind, $('arc'), {
     hard, easy, words, beep,
@@ -1623,7 +1648,7 @@ function homeHint() {
     : e ? `Press Enter to put ${e} down here.`
       : inside.room === 0 && trashNear() ? '🗑️ The trash can. Carry a thing here to throw it away.'
       : it ? `Press Enter to pick up ${it.e}.`
-        : inside.nearArc >= 0 ? `🕹️ Press Enter to play ${Arcade.GAMES[ARCADES[inside.nearArc]][1]}.`
+        : inside.nearArc >= 0 ? `🕹️ Press Enter to play ${Arcade.GAMES[ARCADES[inside.nearArc]][1]} for 🪙 1 coin. You have 🪙 ${P.coins}.`
         : inside.room ? 'Walk up to an arcade machine and press Enter to play. The front room is through the doorway on the right.'
           : P.home.length ? 'Walk to a thing to move it. The arcade is in the back room, through the doorway on the left.' : 'Your house is empty: carry things in from the city. The arcade is in the back room, through the doorway on the left.') + '  (Q to go outside)';
 }
@@ -1811,6 +1836,7 @@ function updatePrompt() {
   else hint = 'Walk to a glowing circle. Press Enter for the nearest one.';
   if (P.quest && !inside && !c.base && !doorId) hint = errandHint() || hint;
   if (inside && inside.m.game === 'home') hint = homeHint();
+  else if (!inside && P.hand) hint = homeNear() ? `🏡 Press Enter to carry ${P.hand.e} into your house.` : `You are carrying ${P.hand.e} home. Press H to walk to your house 🏡.`;
   else if (!inside && myCarry()) hint = homeNear() ? `🏡 Press Enter to carry ${propOf(myCarry()).e} into your house.` : `Press Enter to put ${propOf(myCarry()).e} down. Your house 🏡 is in ${district(0).name}.`;
   else if (!inside && !c.base && homeNear()) hint = '🏡 Your house. Press Enter to go in.';
   else if (nearProp) hint = `Press Enter to pick up ${propOf(nearProp).e}.`;
@@ -1854,6 +1880,10 @@ function pressEnter() {
   if (engaged) return;
   const c = context();
   if (inside && inside.m.game === 'home') return homeEnter();
+  if (!inside && P.hand) { // something from a shop only goes down at home
+    if (homeNear()) return enterHome();
+    toast(`${P.hand.e} is for your house 🏡. Press H to walk home.`); return;
+  }
   if (!inside && myCarry()) { // hands full: into the house, or down on the ground
     if (homeNear()) return enterHome();
     net.toHost('drop', { id: myCarry(), x: me.x, y: me.y + 4 }); sfx.load(); return;
@@ -2028,6 +2058,17 @@ function frame(now) {
       inside.fxI = st.team.fx.i; inside.fxAt = now;
       if (st.team.fx.by !== net.selfId) st.team.fx.amt >= 2 ? [659, 784, 1047].forEach((f, i) => beep(f, 0.12, 'triangle', 0.07, i * 0.07)) : beep(520, 0.05, 'triangle', 0.04);
     }
+    if (st.team?.c) { // coins: one for every word that helped. The host counts them; each player pockets their own.
+      const seen = inside.teamC;
+      inside.coinFx = (inside.coinFx || []).filter(c => now - c.at < 900);
+      if (seen) for (const [id, n] of Object.entries(st.team.c)) {
+        const got = n - (seen[id] | 0);
+        if (got <= 0) continue;
+        inside.coinFx.push({ id, n: got, at: now });
+        if (id === net.selfId) { P.coins += got; hudAt = 0; sfx.coin(); if (now - (inside.coinSave || 0) > 5000) { inside.coinSave = now; S.saveProfile(P); } }
+      }
+      inside.teamC = { ...st.team.c };
+    } else if (inside.teamC) { inside.teamC = null; S.saveProfile(P); }
     if (inside.wig && (inside.wig.t -= dt) <= 0) inside.wig = null;
     const walk = roomWalk(), g = inside.g;
     // someone else in this building may have moved the work along
@@ -2106,11 +2147,11 @@ function frame(now) {
   }
   if (auto && !dx && !dy) {
     const ax = auto.x - me.x, ay = auto.y - me.y, d = Math.hypot(ax, ay);
-    if (d < (auto.job ? 40 : 8)) auto = null; else { dx = ax / d; dy = ay / d; }
+    if (d < (auto.job ? 40 : auto.path?.length ? 30 : 8)) auto = auto.path?.length ? { ...auto.path.shift(), path: auto.path, run: true } : null; else { dx = ax / d; dy = ay / d; }
   }
   me.walk = !!(dx || dy);
   if (me.walk) {
-    const len = Math.hypot(dx, dy), sp = (now < bootsUntil ? 360 : 240) * (running && !auto ? 1.7 : 1) * (me.stumble > 0 ? 0.3 : 1) * (me.boat ? 0.6 : 1);
+    const len = Math.hypot(dx, dy), sp = (now < bootsUntil ? 360 : 240) * (auto ? (auto.run ? 1.7 : 1) : running ? 1.7 : 1) * (me.stumble > 0 ? 0.3 : 1) * (me.boat ? 0.6 : 1);
     const nx = me.x + dx / len * sp * dt, ny = me.y + dy / len * sp * dt;
     if (walkable(nx, ny, st.d)) { me.x = nx; me.y = ny; }
     else if (walkable(nx, me.y, st.d)) me.x = nx;
@@ -2146,7 +2187,7 @@ function frame(now) {
   const zone = modal ? -1 : updatePrompt();
   if (!modal && !busy() && P.drillDue) offerDrill();
   else if (!modal && !busy() && !P.quest && P.loads >= 12 && P.loads - (P.questAt ?? -99) >= ERRAND_EVERY) offerErrand();
-  if (P.quest && !inside && errandLeft().some(id => !roomDone(roomKey(id)))) P.quest = null; // the city changed: that errand is off
+  if (P.quest && !inside && errandLeft().some(id => !roomDone(roomKey(id)) || special(...id.split(':').map(Number)))) P.quest = null; // the city changed: that errand is off
   if (!modal) greet();
 
   for (let i = fx.length - 1; i >= 0; i--) {
@@ -2156,8 +2197,8 @@ function frame(now) {
   }
   // who carries what
   const mine = myCarry();
-  me.carry = inside?.hand ? inside.hand.e : mine ? propOf(mine).e : '';
-  for (const o of others.values()) { const id = carriedBy(o.id); o.carry = id ? propOf(id).e : ''; }
+  me.carry = inside?.hand ? inside.hand.e : P.hand ? P.hand.e : mine ? propOf(mine).e : '';
+  for (const o of others.values()) { const id = carriedBy(o.id); o.carry = id ? propOf(id).e : o.bag || ''; }
   if (inside && inside.keeping && inside.keeping !== mine) inside.keeping = '';
   if (mine && mine !== inside?.keeping && P.home.some(it => it.id === mine)) { P.home = P.home.filter(it => it.id !== mine); S.saveProfile(P); } // picked up from the house
   cam.x += (me.x - cam.x) * Math.min(1, dt * 6);
@@ -2169,7 +2210,7 @@ function frame(now) {
     const mates = matesHere(now); // others in this same building, doing the same thing
     const colorOf = o => COLORS[o.color % COLORS.length];
     const drawMate = (o, x, y) => drawPlayer(ctx, { ...o, boat: false }, x, y, now / 1000);
-    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), home: P.home, nearItem: inside.nearItem, carry: me.carry, roomNo: inside.room | 0, trashX: TRASH_X, trashNear: trashNear(), nearArc: inside.nearArc, arcades: ARCADES.map((k, i) => ({ x: ARC_X[i], icon: Arcade.GAMES[k][0], name: Arcade.GAMES[k][1], color: Arcade.GAMES[k][2] })), fxAge: (now - (inside.fxAt || 0)) / 1000 });
+    if (job || inside.m.game !== 'furnish') G.drawGame(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, g: inside.g, placed: inside.placed, pop: inside.pop, opts: CH.opts ? CH.opts.map(o => o.id) : [], job, out: inside.out, nearF: inside.nearF, x: inside.x, y: inside.y, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, colorOf, team: st.team, meId: net.selfId, roomKey: roomKey(inside.id), home: P.home, nearItem: inside.nearItem, carry: me.carry, roomNo: inside.room | 0, trashX: TRASH_X, trashNear: trashNear(), nearArc: inside.nearArc, arcades: ARCADES.map((k, i) => ({ x: ARC_X[i], icon: Arcade.GAMES[k][0], name: Arcade.GAMES[k][1], color: Arcade.GAMES[k][2] })), fxAge: (now - (inside.fxAt || 0)) / 1000, coinFx: (inside.coinFx || []).map(c => ({ id: c.id, n: c.n, age: (now - c.at) / 1000 })) });
     else drawInterior(ctx, { w: vw, h: vh, ph: $('panel').offsetHeight, t: now / 1000, m: inside.m, placed: inside.placed, pop: inside.pop, x: inside.x, y: inside.y, near: inside.near, talk: inside.talk, wig: inside.wig, drawMe, mates, drawMate, mask: inside.mask, want: inside.want, last: inside.last, colorOf, perm: inside.perm, peek: inside.peek });
     updateHud(now);
     return;
@@ -2177,7 +2218,7 @@ function frame(now) {
   draw(ctx, {
     w: vw, h: vh, cam, st, t: now / 1000, me, others: liveOthers(now).filter(o => !o.inside), all: liveOthers(now),
     door: doorId, roomDone: id => roomDone(roomKey(id)),
-    nearProp, home: { ...homeSpot(), near: !inside && homeNear() }, shopAt: shopOf, shopNear: shopNear(),
+    nearProp, special,
     marks: P.quest ? new Map(errandLeft().map(id => [id, ERRANDS[P.quest.k].icon])) : null,
     zone, job: curJob, weak: st.boss ? S.weakKeys(P, 4) : [], bossHit, fx,
   });
@@ -2191,7 +2232,7 @@ addEventListener('keydown', e => {
   if (mode === 'start' || mode === 'lobby') return;
   const ch = charOf(e);
   if (Arcade.on()) { // an arcade game has the keyboard
-    if (e.key === 'Tab') closeArcade(); else if (e.key === 'Enter') Arcade.enter(); else if (ch) Arcade.key(ch);
+    if (e.key === 'Tab') closeArcade(); else if (e.key === 'Enter') { if (Arcade.isOver() && payArcade()) { Arcade.enter(); $('arcBest').textContent = $('arcBest').textContent.replace(/You have 🪙 \d+/, `You have 🪙 ${P.coins}`); } } else if (ch) Arcade.key(ch);
     e.preventDefault(); return;
   }
   if (LT.on) { // a letter being written has the keyboard
@@ -2218,6 +2259,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Tab') { if (engaged) stopTyping(); else if (inside) leaveBuilding(); e.preventDefault(); return; }
   if (inside && !engaged && ch && ch.toLowerCase() === 'q') { leaveBuilding(); e.preventDefault(); return; }
   if (e.key === 'Enter') { pressEnter(); e.preventDefault(); return; }
+  if (!inside && !engaged && ch && ch.toLowerCase() === 'h') { goHome(); e.preventDefault(); return; }
   if (e.key === 'Backspace') { e.preventDefault(); return; }
   if (ch) { e.preventDefault(); CH.opts ? typeChoice(ch) : typeChar(ch); }
 });
@@ -2364,4 +2406,4 @@ if (resume && P.name && P.placed) {
   join.focus();
 }
 if (P.name || resume) lookAhead(); // a returning player: start looking for the city right away
-window.__qq = { letter: id => startLetter(id), P, get inside() { return inside; }, get st() { return st; }, get net() { return net; }, me, T, CH, G, enter: id => enterBuilding(id), get engaged() { return engaged; }, get redo() { return redo; }, get host() { return host; }, others, roomKeyOf, S, matesHere, get vote() { return st.vote; }, district, party }; // for debugging in the console
+window.__qq = { goHome, letter: id => startLetter(id), P, get inside() { return inside; }, get st() { return st; }, get net() { return net; }, me, T, CH, G, enter: id => enterBuilding(id), get engaged() { return engaged; }, get redo() { return redo; }, get host() { return host; }, others, roomKeyOf, S, matesHere, get vote() { return st.vote; }, district, party }; // for debugging in the console

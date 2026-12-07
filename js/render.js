@@ -306,7 +306,20 @@ export function draw(ctx, v) {
       if (have >= s.need) drawZone(ctx, sx(s.x), sy(s.y + 48), v.door === id, t);
       things.push({ y: s.y, f: () => {
         drawBuilding(ctx, s, have, sx(s.x), sy(s.y), t, i === st.d);
+        if (have < s.need && v.special(i, k)) { // what this one will be
+          const sp = v.special(i, k), by = sy(s.y) - Math.max(1, Math.ceil(s.floors * have / s.need)) * FLOOR_H - 34;
+          ctx.globalAlpha = 0.75; emoji(ctx, sp === 'home' ? '🏡' : '🏪', sx(s.x), by, 30); ctx.globalAlpha = 1;
+        }
         if (have >= s.need) { // a neighbor inside needs help, or has been helped
+          const sp = v.special(i, k);
+          if (sp) { // the players' house, or a shop: a sign over the roof
+            const by = sy(s.y) - s.floors * FLOOR_H - 70, text = sp === 'home' ? 'YOUR HOUSE' : 'SHOP';
+            emoji(ctx, sp === 'home' ? '🏡' : '🏪', sx(s.x), by, 44);
+            ctx.font = '800 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#2b2340';
+            ctx.strokeText(text, sx(s.x), by - 32); ctx.fillText(text, sx(s.x), by - 32);
+            return;
+          }
           const fin = v.roomDone(id), by = sy(s.y) - s.floors * FLOOR_H - 62 + (fin ? 0 : Math.sin(t * 4) * 4);
           if (!fin) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx(s.x), by, 15, 0, 7); ctx.fill(); }
           emoji(ctx, fin ? '⭐' : '❗', sx(s.x), by + 1, fin ? 24 : 18);
@@ -335,26 +348,6 @@ export function draw(ctx, v) {
           ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 3; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -t * 20; ctx.stroke(); ctx.setLineDash([]);
         }
         emoji(ctx, o.e, sx(x), sy(y) - 18 - (near ? Math.abs(Math.sin(t * 5)) * 5 : 0), 40);
-      } });
-    }
-    if (v.shopAt) { // this neighborhood's shop
-      const H = v.shopAt(i);
-      things.push({ y: H.y - 20, f: () => {
-        drawZone(ctx, sx(H.x), sy(H.y + 16), v.shopNear === i, t);
-        emoji(ctx, '🏪', sx(H.x), sy(H.y) - 44, 66);
-        ctx.font = '800 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#2b2340';
-        ctx.strokeText('SHOP', sx(H.x), sy(H.y) - 86); ctx.fillText('SHOP', sx(H.x), sy(H.y) - 86);
-      } });
-    }
-    if (i === 0 && v.home) { // the house every player keeps their own things in
-      const H = v.home;
-      things.push({ y: H.y - 20, f: () => {
-        drawZone(ctx, sx(H.x), sy(H.y + 16), H.near, t);
-        emoji(ctx, '🏡', sx(H.x), sy(H.y) - 44, 70);
-        ctx.font = '800 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#2b2340';
-        ctx.strokeText('YOUR HOUSE', sx(H.x), sy(H.y) - 88); ctx.fillText('YOUR HOUSE', sx(H.x), sy(H.y) - 88);
       } });
     }
     // traffic rolls along the road

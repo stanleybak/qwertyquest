@@ -570,6 +570,14 @@ function drawTeam(ctx, v, F) {
     const w = tm.w[id] || 1;
     if (kind === 'dragon' && tm.hero === id) { emoji(ctx, '⭐', x, py - 116 + Math.sin(t * 6) * 3, 26); label(ctx, 'HERO ×2', x, py - 138, 13, '#b07a00'); }
     else if (w >= 1.5) label(ctx, `💪 ×${w}`, x, py - 106, 14, '#2a7a4b');
+    label(ctx, `🪙 ${tm.c?.[id] | 0}`, x + 40, py - 24, 16, '#8a6100', 'left'); // coins won in this game so far
+    for (const c of v.coinFx || []) if (c.id === id && c.age < 0.9) { // a coin pops out of the game and drops to them
+      const k = c.age / 0.9, cy = py - 150 + k * k * 90 - Math.sin(k * Math.PI) * 30;
+      ctx.globalAlpha = Math.min(1, (1 - k) * 3);
+      ctx.save(); ctx.translate(x - 30, cy); ctx.scale(Math.cos(c.age * 14), 1); emoji(ctx, '🪙', 0, 0, 30); ctx.restore();
+      label(ctx, `+${c.n}`, x - 30, cy - 24, 15, '#8a6100');
+      ctx.globalAlpha = 1;
+    }
     if (tm.fx.by === id && v.fxAge < 1) { // what their last word did
       ctx.globalAlpha = 1 - v.fxAge;
       label(ctx, tm.fx.note === 'full' ? 'full already!' : `+${tm.fx.amt}`, x + 26, py - 70 - v.fxAge * 40, 22, tm.fx.note === 'full' ? '#a11' : '#c8553d');
@@ -606,7 +614,7 @@ function drawHome(ctx, v, F) {
     ctx.fillStyle = '#1b1530'; ctx.beginPath(); ctx.roundRect(x - 24, y - 108, 48, 44, 6); ctx.fill();
     emoji(ctx, a.icon, x, y - 86 + (near ? Math.sin(t * 8) * 2 : 0), 28);
     emoji(ctx, '🕹️', x, y - 40, 24);
-    label(ctx, a.name, x, y - 132, 13, '#000a');
+    label(ctx, `${a.name}  🪙 1`, x, y - 132, 13, '#000a');
   });
   const here = v.home.filter(it => (it.r | 0) === v.roomNo && !it.held);
   if (!back && !v.home.length && !v.carry) label(ctx, 'Carry things in from the city and put them where you like.', F.x0 + F.W / 2, R.floorY - 30, 17, '#0008');

@@ -44,16 +44,43 @@ const SHOP = {
   beach: [['🐚', 'Shell', 3], ['🩴', 'Flip flops', 4], ['🪣', 'Bucket', 5], ['🦀', 'Crab', 9], ['🏖️', 'Beach chair', 12], ['⚓', 'Anchor', 14], ['🏄', 'Surfboard', 35], ['🐬', 'Dolphin', 65]],
   snow: [['🧊', 'Ice block', 3], ['🧣', 'Scarf', 4], ['⛄', 'Snowman', 8], ['🛷', 'Sled', 12], ['🎿', 'Skis', 14], ['🐧', 'Penguin', 18], ['🏔️', 'Mountain painting', 28], ['🐻‍❄️', 'Polar bear', 60]],
 };
-/** The shop of neighborhood i: where it stands and its three things for sale. Every third shop has one of the big things. */
+/**
+ * Two kinds of building are no neighbor's: the players' house, which is the first
+ * building of the first neighborhood, and a shop in every other neighborhood.
+ * They are built like the rest. Returns 'home', 'shop' or ''.
+ */
+export const HOME_K = 0, SHOP_K = 2;
+export const special = (i, k) => (i === 0 && k === HOME_K ? 'home' : i % 2 === 0 && k === SHOP_K ? 'shop' : '');
+/** The shop of neighborhood i, or null. Where its door is and its three things for sale. Every third shop has one of the big things. */
 export function shopOf(i) {
+  if (i % 2) return null;
+  const site = district(i).sites[SHOP_K];
   const D = district(i), list = SHOP[D.env] || SHOP.town, r = mulberry(i * 104729 + 5);
   const pool = list.slice(0, 6), plain = [];
   for (let k = 0; k < 3; k++) plain.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
-  if (i % 3 === 1) plain[2] = list[6 + (r() < 0.5 ? 0 : 1)];
-  return { x: D.cx + 335, y: D.cy - 4, name: `${D.name} shop`, items: plain.map(([e, name, price]) => ({ e, name, price })).sort((a, b) => a.price - b.price) };
+  if ((i >> 1) % 3 === 1) plain[2] = list[6 + (r() < 0.5 ? 0 : 1)];
+  return { x: site.x, y: site.y + 32, name: `${D.name} shop`, items: plain.map(([e, name, price]) => ({ e, name, price })).sort((a, b) => a.price - b.price) };
 }
-/** Where every player's own house stands: by the road in the first neighborhood. */
-export const homeSpot = () => { const D = district(0); return { x: D.cx - 335, y: D.cy - 4 }; };
+/** The door of every player's own house: the first building of the first neighborhood. */
+/** The neighborhoods to walk through, in order, from cell a to cell b over opened land only. */
+export function cellPath(a, b, d) {
+  const prev = new Map([[a, -1]]), q = [a];
+  while (q.length) {
+    const i = q.shift();
+    if (i === b) break;
+    const D = district(i);
+    for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const j = cellOf(D.cx + ox * CELL_W, D.cy + oy * CELL_H);
+      if (j === undefined || j > d || prev.has(j)) continue;
+      prev.set(j, i); q.push(j);
+    }
+  }
+  const out = [];
+  if (!prev.has(b)) return out;
+  for (let i = b; i !== a; i = prev.get(i)) out.unshift(i);
+  return out;
+}
+export const homeSpot = () => { const s = district(0).sites[HOME_K]; return { x: s.x, y: s.y + 32 }; };
 const HUES = { farm: [0, 28], forest: [18, 28], snow: [185, 50] }; // barns, cabins, icy blues
 
 function mulberry(seed) {
@@ -225,7 +252,7 @@ export class Host {
     const st = this.st;
     if (!key) { st.team = null; return; }
     let t = st.team;
-    if (!t || t.key !== key || t.kind !== kind) t = st.team = { key, kind, on: false, lvl: 0, n: 0, goal: 1, clock: 0, w: {}, iv: {}, last: {}, hero: '', turn: -1, dish: null, yank: -9, lastBy: '', lastAt: -9, fx: { i: 0 }, here: [], need: [] };
+    if (!t || t.key !== key || t.kind !== kind) t = st.team = { key, kind, on: false, lvl: 0, n: 0, goal: 1, clock: 0, w: {}, iv: {}, last: {}, hero: '', turn: -1, dish: null, yank: -9, lastBy: '', lastAt: -9, fx: { i: 0 }, c: {}, here: [], need: [] };
     t.here = here; t.need = need;
     if (!t.on) {
       if (!here.length || !need.every(id => here.includes(id))) return;
@@ -316,6 +343,7 @@ export class Host {
       if (t.kind === 'row' && t.lastBy && t.lastBy !== from && t.clock - t.lastAt < 1.5) { amt += 1; note = 'sync'; }
       t.lvl = Math.min(1, t.lvl + amt / t.goal);
     }
+    if (note !== 'full') t.c[from] = (t.c[from] || 0) + 1; // a coin for every word that helped
     t.lastBy = from; t.lastAt = t.clock;
     t.fx = { i: t.fx.i + 1, by: from, amt, note };
   }
@@ -323,7 +351,7 @@ export class Host {
   /** Start a city problem that suits this neighborhood and has not come up lately. */
   spawnJob() {
     const st = this.st, D = district(st.d);
-    const built = D.sites.map((s, k) => ({ ...s, k })).filter(s => st.have[s.k] >= s.need);
+    const built = D.sites.map((s, k) => ({ ...s, k })).filter(s => st.have[s.k] >= s.need && !special(st.d, s.k)); // no fires in the shop or the house
     const pool = JOBS.map((_, t) => t).filter(t => JOBS[t].env.includes(D.env) && (JOBS[t].kind !== 'in' || built.length));
     let fresh = pool.filter(t => !this.recent.includes(t));
     if (!fresh.length) fresh = pool.filter(t => t !== this.recent[this.recent.length - 1]);
@@ -374,7 +402,7 @@ export class Host {
 
   /** Has every neighbor in neighborhood i been helped? */
   helped(i) {
-    for (let k = 0; k < 6; k++) { const key = roomKeyOf(i, k); if (toMask(key, this.st.rooms[key]) !== 63) return false; }
+    for (let k = 0; k < 6; k++) { const key = roomKeyOf(i, k); if (!special(i, k) && toMask(key, this.st.rooms[key]) !== 63) return false; }
     return true;
   }
   /**
