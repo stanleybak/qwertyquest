@@ -98,8 +98,60 @@ function drawGround(ctx, v) {
   }
 }
 
+/** The players' house: a cottage with a red roof, a smoking chimney and flowers under the windows. */
+function drawHouse(ctx, x, y, t, W, H) {
+  ctx.fillStyle = '#fff3d6'; ctx.fillRect(x - W / 2, y - H, W, H);
+  ctx.strokeStyle = '#b08a5a'; ctx.lineWidth = 2; ctx.strokeRect(x - W / 2, y - H, W, H);
+  ctx.fillStyle = '#8a5a3c'; ctx.fillRect(x + W / 4, y - H - 58, 18, 40); // chimney
+  for (let k = 0; k < 3; k++) { // smoke
+    const u = (t * 0.4 + k / 3) % 1;
+    ctx.fillStyle = `rgba(255,255,255,${0.7 * (1 - u)})`; ctx.beginPath(); ctx.arc(x + W / 4 + 9 + Math.sin(u * 5 + k) * 6, y - H - 62 - u * 46, 6 + u * 8, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = '#d6453d'; ctx.beginPath(); ctx.moveTo(x - W / 2 - 16, y - H + 2); ctx.lineTo(x, y - H - 56); ctx.lineTo(x + W / 2 + 16, y - H + 2); ctx.fill(); // roof
+  ctx.strokeStyle = '#a32f2a'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = '#fff7c2'; ctx.strokeStyle = '#a32f2a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y - H - 20, 10, 0, 7); ctx.fill(); ctx.stroke(); // attic window
+  for (const dx of [-W / 2 + 14, W / 2 - 40]) { // windows with shutters and flowers
+    ctx.fillStyle = '#4a9d6b'; ctx.fillRect(dx + x - 6, y - H + 14, 6, 26); ctx.fillRect(dx + x + 26, y - H + 14, 6, 26);
+    ctx.fillStyle = '#fff7c2'; ctx.fillRect(x + dx, y - H + 14, 26, 26);
+    ctx.strokeStyle = '#8a6a44'; ctx.lineWidth = 2; ctx.strokeRect(x + dx, y - H + 14, 26, 26);
+    ctx.beginPath(); ctx.moveTo(x + dx + 13, y - H + 14); ctx.lineTo(x + dx + 13, y - H + 40); ctx.moveTo(x + dx, y - H + 27); ctx.lineTo(x + dx + 26, y - H + 27); ctx.stroke();
+    ctx.fillStyle = '#8a5a3c'; ctx.fillRect(x + dx - 3, y - H + 41, 32, 6);
+    emoji(ctx, '🌷', x + dx + 5, y - H + 36, 13); emoji(ctx, '🌼', x + dx + 21, y - H + 36, 13);
+  }
+  ctx.fillStyle = '#d6453d'; rr(ctx, x - 13, y - 38, 26, 38, [13, 13, 0, 0]); ctx.fill(); // front door
+  ctx.strokeStyle = '#a32f2a'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#ffd23d'; ctx.beginPath(); ctx.arc(x + 7, y - 18, 2.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#c9a36b'; ctx.fillRect(x - 17, y - 1, 34, 5); // doormat
+}
+/** A shop: a striped awning, a big window with what is for sale, and a sign on the roof. */
+function drawShop(ctx, x, y, t, W, H, items) {
+  ctx.fillStyle = '#fdf6ec'; ctx.fillRect(x - W / 2, y - H, W, H);
+  ctx.strokeStyle = '#7a6a5a'; ctx.lineWidth = 2; ctx.strokeRect(x - W / 2, y - H, W, H);
+  ctx.fillStyle = '#2b2340'; rr(ctx, x - 52, y - H - 30, 104, 30, 6); ctx.fill(); // sign
+  ctx.fillStyle = '#ffd23d'; ctx.font = '800 18px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('SHOP', x + 10, y - H - 14);
+  emoji(ctx, '🪙', x - 30, y - H - 14 + Math.sin(t * 3) * 1.5, 18);
+  const wy = y - 56, ww = (W - 56) / 2; // two display windows, the door between them
+  for (const [k, wx] of [[0, x - W / 2 + 8], [1, x + 20]]) {
+    ctx.fillStyle = '#cfeeff'; ctx.fillRect(wx, wy, ww, 44);
+    ctx.strokeStyle = '#7a6a5a'; ctx.lineWidth = 2; ctx.strokeRect(wx, wy, ww, 44);
+    const show = k ? items.slice(2) : items.slice(0, 2);
+    show.forEach((it, n) => emoji(ctx, it.e, wx + ww * (n + 0.5) / show.length, wy + 25, k ? 30 : 24));
+  }
+  ctx.fillStyle = '#7fd0e8'; ctx.fillRect(x - 14, y - 44, 28, 44); ctx.strokeStyle = '#7a6a5a'; ctx.strokeRect(x - 14, y - 44, 28, 44); // glass door
+  ctx.beginPath(); ctx.moveTo(x, y - 44); ctx.lineTo(x, y); ctx.stroke();
+  const ay = y - H + 4, n = 9, sw = (W + 20) / n; // awning
+  for (let k = 0; k < n; k++) {
+    ctx.fillStyle = k % 2 ? '#fff' : '#e5484d';
+    ctx.beginPath(); ctx.moveTo(x - W / 2 - 10 + k * sw, ay); ctx.lineTo(x - W / 2 - 10 + (k + 1) * sw, ay); ctx.lineTo(x - W / 2 - 10 + (k + 1) * sw, ay + 18);
+    ctx.arc(x - W / 2 - 10 + (k + 0.5) * sw, ay + 18, sw / 2, 0, Math.PI); ctx.fill();
+  }
+}
 function drawBuilding(ctx, s, have, x, y, t, active) {
   const done = have >= s.need;
+  if (done && s.sp) {
+    ctx.fillStyle = '#0002'; ctx.beginPath(); ctx.ellipse(x, y, s.w / 2 + 12, 14, 0, 0, 7); ctx.fill();
+    return s.sp === 'home' ? drawHouse(ctx, x, y, t, s.w, s.floors * FLOOR_H) : drawShop(ctx, x, y, t, s.w, s.floors * FLOOR_H, s.items);
+  }
   const W = s.w, H = s.floors * FLOOR_H, built = H * Math.min(1, have / s.need);
   ctx.fillStyle = '#0002';
   ctx.beginPath(); ctx.ellipse(x, y, W / 2 + 12, 14, 0, 0, 7); ctx.fill();
@@ -299,7 +351,9 @@ export function draw(ctx, v) {
   for (let i = 0; i <= st.d; i++) {
     const D = district(i);
     if (Math.abs(D.cx - cam.x) > w / 2 + CELL_W || Math.abs(D.cy - cam.y) > h / 2 + CELL_H) continue;
-    D.sites.forEach((s, k) => {
+    D.sites.forEach((s0, k) => {
+      const sp0 = v.special(i, k); // the house and the shops have a look of their own
+      const s = !sp0 ? s0 : sp0 === 'home' ? { ...s0, sp: sp0, floors: 3, w: 132, hue: 42 } : { ...s0, sp: sp0, floors: 3, w: 176, hue: 30, items: v.shopAt(i).items };
       const have = i < st.d ? s.need : st.have[k];
       if (i === st.d && have < s.need) drawZone(ctx, sx(s.x), sy(s.y + 48), v.zone === k, t);
       const id = `${i}:${k}`;
@@ -313,11 +367,12 @@ export function draw(ctx, v) {
         if (have >= s.need) { // a neighbor inside needs help, or has been helped
           const sp = v.special(i, k);
           if (sp) { // the players' house, or a shop: a sign over the roof
-            const by = sy(s.y) - s.floors * FLOOR_H - 70, text = sp === 'home' ? 'YOUR HOUSE' : 'SHOP';
-            emoji(ctx, sp === 'home' ? '🏡' : '🏪', sx(s.x), by, 44);
-            ctx.font = '800 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#2b2340';
-            ctx.strokeText(text, sx(s.x), by - 32); ctx.fillText(text, sx(s.x), by - 32);
+            if (sp === 'home') { // the shop has its own sign
+              const by = sy(s.y) - s.floors * FLOOR_H - 72;
+              ctx.font = '800 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+              ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#2b2340';
+              ctx.strokeText('YOUR HOUSE', sx(s.x), by); ctx.fillText('YOUR HOUSE', sx(s.x), by);
+            }
             return;
           }
           const fin = v.roomDone(id), by = sy(s.y) - s.floors * FLOOR_H - 62 + (fin ? 0 : Math.sin(t * 4) * 4);

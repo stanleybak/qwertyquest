@@ -2151,7 +2151,7 @@ function frame(now) {
   }
   me.walk = !!(dx || dy);
   if (me.walk) {
-    const len = Math.hypot(dx, dy), sp = (now < bootsUntil ? 360 : 240) * (auto ? (auto.run ? 1.7 : 1) : running ? 1.7 : 1) * (me.stumble > 0 ? 0.3 : 1) * (me.boat ? 0.6 : 1);
+    const len = Math.hypot(dx, dy), sp = (now < bootsUntil ? 360 : 240) * (auto ? (auto.run ? 3.4 : 1) : running ? 1.7 : 1) * (me.stumble > 0 ? 0.3 : 1) * (me.boat ? 0.6 : 1);
     const nx = me.x + dx / len * sp * dt, ny = me.y + dy / len * sp * dt;
     if (walkable(nx, ny, st.d)) { me.x = nx; me.y = ny; }
     else if (walkable(nx, me.y, st.d)) me.x = nx;
@@ -2218,7 +2218,7 @@ function frame(now) {
   draw(ctx, {
     w: vw, h: vh, cam, st, t: now / 1000, me, others: liveOthers(now).filter(o => !o.inside), all: liveOthers(now),
     door: doorId, roomDone: id => roomDone(roomKey(id)),
-    nearProp, special,
+    nearProp, special, shopAt: shopOf,
     marks: P.quest ? new Map(errandLeft().map(id => [id, ERRANDS[P.quest.k].icon])) : null,
     zone, job: curJob, weak: st.boss ? S.weakKeys(P, 4) : [], bossHit, fx,
   });
