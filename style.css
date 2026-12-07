@@ -131,6 +131,9 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 #codeBox .small { margin-top: 6px; }
 #codeBox button.link { margin: 0; padding: 0; font-size: 1rem; }
 #crewNet { border-top: 2px solid #0001; margin-top: 6px; padding: 10px 0 4px; max-width: 300px; white-space: normal; }
+#crewNet input:not([type=checkbox]) { width: 100%; box-sizing: border-box; font: 800 1.1rem var(--mono); padding: 6px 10px; margin: 4px 0 6px; border: 2px solid #0002; border-radius: 10px; background: #fff1e3; }
+#crewNet label { display: flex; gap: 8px; align-items: center; font-weight: 800; margin: 2px 0 6px; cursor: pointer; }
+#crewNet label input { width: 22px; height: 22px; }
 #crewNet small { display: block; color: #6b6480; font-weight: 600; font-size: .95rem; }
 #crewNet .code { font: 800 1.35rem var(--mono); color: var(--ink); background: #fff1e3; border-radius: 10px; padding: 6px 10px; margin: 4px 0 6px; user-select: all; }
 #hud #crewNet button { width: 100%; height: auto; font-size: 1.05rem; font-weight: 800; padding: 10px 12px; border-radius: 12px; background: #e3f6d8; }

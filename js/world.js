@@ -45,6 +45,8 @@ const SHOP = {
   beach: [['🐚', 'Shell', 3], ['🩴', 'Flip flops', 4], ['🪣', 'Bucket', 5], ['🦀', 'Crab', 9], ['🏖️', 'Beach chair', 12], ['⚓', 'Anchor', 14], ['🏄', 'Surfboard', 35], ['🐬', 'Dolphin', 65]],
   snow: [['🧊', 'Ice block', 3], ['🧣', 'Scarf', 4], ['⛄', 'Snowman', 8], ['🛷', 'Sled', 12], ['🎿', 'Skis', 14], ['🐧', 'Penguin', 18], ['🏔️', 'Mountain painting', 28], ['🐻‍❄️', 'Polar bear', 60]],
 };
+/** Every picture a home shop sells: only these can be put down in the city as a gift. */
+export const SHOP_E = new Set(Object.values(SHOP).flat().map(x => x[0]));
 /**
  * Two kinds of building are no neighbor's: the players' house, which is the first
  * building of the first neighborhood, and a shop in every other neighborhood.
@@ -54,11 +56,11 @@ export const HOME_K = 0, SHOP_K = 2;
 export const special = (i, k) => (i === 0 && k === HOME_K ? 'home' : i % 2 === 0 && k === SHOP_K ? 'shop' : '');
 // What a shop sells: things for the house, or one kind of wardrobe gear. The kinds take turns from shop to shop.
 export const SHOP_KINDS = {
-  home: { icon: '🛋️', sign: 'HOME', title: 'home shop', color: '#e5484d', what: 'Things for your house. You carry what you buy home yourself, one thing at a time.' },
-  hat: { icon: '🎩', sign: 'HATS', title: 'hat shop', color: '#8e5bd6', what: 'Hats to wear. What you buy goes into your wardrobe 🎒 and you put it on right away.' },
-  pet: { icon: '🐶', sign: 'PETS', title: 'pet store', color: '#2fae66', what: 'Pets that follow you around. What you buy goes into your wardrobe 🎒.' },
-  ride: { icon: '🛹', sign: 'RIDES', title: 'ride shop', color: '#2f7de1', what: 'Things to ride around the city. What you buy goes into your wardrobe 🎒.' },
-  tool: { icon: '🔧', sign: 'TOOLS', title: 'tool shop', color: '#d98a1f', what: 'Tools to hold. What you buy goes into your wardrobe 🎒.' },
+  home: { icon: '🎁', sign: 'GIFT SHOP', title: 'gift shop', color: '#e5484d', what: 'Things for your house, or to give to a friend. You carry what you buy yourself, one thing at a time.' },
+  hat: { icon: '🎩', sign: 'HAT SHOP', title: 'hat shop', color: '#8e5bd6', what: 'Hats to wear. What you buy goes into your wardrobe 🎒 and you put it on right away.' },
+  pet: { icon: '🐶', sign: 'PET SHOP', title: 'pet shop', color: '#2fae66', what: 'Pets that follow you around. What you buy goes into your wardrobe 🎒.' },
+  ride: { icon: '🛹', sign: 'RIDE SHOP', title: 'ride shop', color: '#2f7de1', what: 'Things to ride around the city. What you buy goes into your wardrobe 🎒.' },
+  tool: { icon: '🔧', sign: 'TOOL SHOP', title: 'tool shop', color: '#d98a1f', what: 'Tools to hold. What you buy goes into your wardrobe 🎒.' },
 };
 const SHOP_TURN = ['home', 'hat', 'pet', 'ride', 'home', 'tool'];
 /**
@@ -189,6 +191,7 @@ export function newState() {
     built: 0, next: null, // neighborhoods already constructed beyond the frontier (see Host.settle)
     rooms: {}, // how far each neighbor inside a building has been helped, 0 to 6: shared by everyone
     props: {}, // things that were moved: id -> [x, y], or 0 while it is in somebody's house
+    gifts: {}, // things from the shops that a player put down in the city: id -> [x, y, picture, who carries it or '']
     held: {},  // things being carried: id -> the player carrying it
     mix: 0,    // the neighborhood from which the bigger mix of games and the team building apply (see missions.js)
     team: null, // the team building's game while it is open: see Host.teamTick
@@ -202,7 +205,7 @@ export function loadWorlds() {
 }
 export function saveWorld(world, st) {
   const all = loadWorlds();
-  all[world.id] = { key: world.key, name: world.name, d: st.d, have: st.have, total: st.total, rooms: st.rooms || {}, built: st.built | 0, next: st.next || null, gen: st.gen | 0, mix: st.mix, props: st.props || {}, at: Date.now() };
+  all[world.id] = { key: world.key, name: world.name, d: st.d, have: st.have, total: st.total, rooms: st.rooms || {}, built: st.built | 0, next: st.next || null, gen: st.gen | 0, mix: st.mix, props: st.props || {}, gifts: st.gifts || {}, at: Date.now() };
   const ids = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
   for (const id of ids.slice(8)) delete all[id]; // keep the eight most recent
   try { localStorage.setItem(SAVES, JSON.stringify(all)); } catch { /* ignore */ }
@@ -245,7 +248,7 @@ const roomOk = (k, d) => typeof k === 'string' && /^\d{1,4}:[0-5]:[a-z]{1,12}$/.
 /** Host-side rules. `st` is the live state object; mutate it in place. */
 export class Host {
   constructor(st) {
-    this.st = st; this.clean = {}; this.itemIn = 90; this.recent = []; st.rooms ||= {}; st.jobs ||= []; st.jobId ||= 1; st.jobIn ??= 100; st.props ||= {}; st.held = {};
+    this.st = st; this.clean = {}; this.itemIn = 90; this.recent = []; st.rooms ||= {}; st.jobs ||= []; st.jobId ||= 1; st.jobIn ??= 100; st.props ||= {}; st.held = {}; st.gifts ||= {}; st.giftId ||= 1; for (const g of Object.values(st.gifts)) g[3] = '';
     // A city from before the bigger mix of games: it starts at the next neighborhood, or at this one if nobody has been helped here yet.
     if (!Number.isInteger(st.mix)) st.mix = Object.keys(st.rooms).some(k => k.startsWith(st.d + ':')) ? st.d + 1 : st.d;
     setMix(st.mix);
@@ -332,10 +335,23 @@ export class Host {
       delete st.held[id];
     }
   }
+  /**
+   * Things from the shops, out in the city. m.k: 'put' a new one down (m.e) or the one being carried (m.id),
+   * 'pick' one up, or 'eat' the one being carried: it went into the carrier's house.
+   */
+  gift(from, m) {
+    const st = this.st, g = m && typeof m.id === 'string' ? st.gifts[m.id] : null, spot = m && Number.isFinite(m.x) && Number.isFinite(m.y) && walkable(m.x, m.y, st.d);
+    if (!m) return;
+    if (m.k === 'put' && g) { if (g[3] === from && spot) { g[0] = Math.round(m.x); g[1] = Math.round(m.y); g[3] = ''; } }
+    else if (m.k === 'put') { if (spot && SHOP_E.has(m.e) && Object.keys(st.gifts).length < 80) st.gifts['g' + st.giftId++] = [Math.round(m.x), Math.round(m.y), m.e, '']; }
+    else if (m.k === 'pick') { if (g && !g[3] && !Object.values(st.held).includes(from) && !Object.values(st.gifts).some(x => x[3] === from)) g[3] = from; }
+    else if (m.k === 'eat') { if (g && g[3] === from) delete st.gifts[m.id]; }
+  }
   /** A player who left with something in their hands: it goes back where it was (or to its first place, if it came out of a house). */
   carryTick() {
     const st = this.st;
     for (const [id, who] of Object.entries(st.held)) if (!st.order.includes(who)) { delete st.held[id]; if (st.props[id] === 0) delete st.props[id]; }
+    for (const g of Object.values(st.gifts)) if (g[3] && !st.order.includes(g[3])) g[3] = ''; // it stays where it was picked up
   }
   /** A player in the team building typed a word with no slips. m: { pick } says what to add to the dish. */
   teamAct(from, m) {
@@ -520,7 +536,7 @@ export class Host {
     if (!all.every(id => v.yes.includes(id))) return;
     setMix(0); // a fresh city has every game from its first neighborhood
     Object.assign(st, {
-      gen: (st.gen | 0) + 1, vote: null, mix: 0, team: null, props: {}, held: {}, d: 0, have: [0, 0, 0, 0, 0, 0], total: 0, combo: 0, rooms: {}, built: 0, next: null,
+      gen: (st.gen | 0) + 1, vote: null, mix: 0, team: null, props: {}, held: {}, gifts: {}, d: 0, have: [0, 0, 0, 0, 0, 0], total: 0, combo: 0, rooms: {}, built: 0, next: null,
       boss: null, bossIn: 420, items: [], jobs: [], jobIn: 150,
     });
     this.recent = [];
@@ -537,7 +553,7 @@ export class Host {
   give(from, m) {
     const st = this.st;
     if (!m || !Number.isFinite(m.x) || !Number.isFinite(m.y) || !walkable(m.x, m.y, st.d) || st.items.length >= 12) return false;
-    st.items.push({ id: st.itemId++, t: 0, x: Math.round(m.x), y: Math.round(m.y) });
+    st.items.push({ id: st.itemId++, t: m.t === 1 ? 1 : 0, x: Math.round(m.x), y: Math.round(m.y) }); // a shield, or three coins
     return true;
   }
   grab(from, m) {

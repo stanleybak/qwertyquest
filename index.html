@@ -23,7 +23,7 @@
   </div>
   <div class="hud-right">
     <div id="shift" class="chip" title="Lessons finished today. Nine make a full day's shift."></div>
-    <div id="powers" class="chip" title="Shield: forgives a slip. Click to put one down for a teammate. Coins: spend them in the shops. Fire: clean streak."></div>
+    <div id="powers" class="chip"><span id="pwShield" title="Shield: forgives a slip. Click to put one down for a teammate."></span> <span id="pwCoin" title="Coins: spend them in the shops. Click to put 3 down for a teammate."></span> <span id="pwRest" title="Fire: clean streak."></span></div>
     <span id="crewWrap">
       <button id="crew" class="chip" title="Who is here" aria-haspopup="true" aria-expanded="false"></button>
       <div id="crewPop" class="hidden"><div id="crewList"></div><div id="crewNet"></div></div>
@@ -158,7 +158,7 @@
 <div id="wear" class="screen hidden">
   <div class="card wide">
     <h2>🎒 Wardrobe</h2>
-    <p class="sub">Buy new gear with coins. Hat shops, pet stores, ride shops and tool shops are in the neighborhoods you build.</p>
+    <p class="sub">Buy new gear with coins. Hat shops, pet shops, ride shops and tool shops are in the neighborhoods you build.</p>
     <div id="wearlist"></div>
     <button class="primary close">Done</button>
   </div>

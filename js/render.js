@@ -127,9 +127,9 @@ function drawHouse(ctx, x, y, t, W, H) {
 function drawShop(ctx, x, y, t, W, H, items, K) {
   ctx.fillStyle = '#fdf6ec'; ctx.fillRect(x - W / 2, y - H, W, H);
   ctx.strokeStyle = '#7a6a5a'; ctx.lineWidth = 2; ctx.strokeRect(x - W / 2, y - H, W, H);
-  ctx.fillStyle = '#2b2340'; rr(ctx, x - 52, y - H - 30, 104, 30, 6); ctx.fill(); // sign
-  ctx.fillStyle = '#ffd23d'; ctx.font = '800 18px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(K.sign, x + 12, y - H - 14);
-  emoji(ctx, K.icon, x - 36, y - H - 14 + Math.sin(t * 3) * 1.5, 18);
+  ctx.fillStyle = '#2b2340'; rr(ctx, x - 72, y - H - 30, 144, 30, 6); ctx.fill(); // sign
+  ctx.fillStyle = '#ffd23d'; ctx.font = '800 17px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(K.sign, x + 13, y - H - 14);
+  emoji(ctx, K.icon, x - 54, y - H - 14 + Math.sin(t * 3) * 1.5, 18);
   const wy = y - 56, ww = (W - 56) / 2; // two display windows, the door between them
   for (const [k, wx] of [[0, x - W / 2 + 8], [1, x + 20]]) {
     ctx.fillStyle = '#cfeeff'; ctx.fillRect(wx, wy, ww, 44);
@@ -390,6 +390,13 @@ export function draw(ctx, v) {
       } });
     });
   }
+  for (const o of v.gifts || []) things.push({ y: o.y, f: () => { // things from the shops that someone put down
+    if (o.near) {
+      ctx.fillStyle = '#fff6a8cc'; ctx.beginPath(); ctx.ellipse(sx(o.x), sy(o.y) - 4, 30, 12, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 3; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -t * 20; ctx.stroke(); ctx.setLineDash([]);
+    }
+    emoji(ctx, o.e, sx(o.x), sy(o.y) - 18 - (o.near ? Math.abs(Math.sin(t * 5)) * 5 : 0), 40);
+  } });
   for (const o of v.loot || []) things.push({ y: o.y, f: () => { // an errand's things to gather
     ctx.fillStyle = '#fff6a8cc'; ctx.beginPath(); ctx.ellipse(sx(o.x), sy(o.y) + 2, 22, 9, 0, 0, 7); ctx.fill();
     emoji(ctx, o.e, sx(o.x), sy(o.y) - 14 - Math.abs(Math.sin(t * 4 + o.x)) * 5, 32);

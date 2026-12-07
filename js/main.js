@@ -1106,8 +1106,9 @@ const handlers = {
     }
     else if (kind === 'grant') grant(data.t | 0);
     else if (kind === 'move') { // the host is taking the city to a room that friends can reach over the internet
-      const code = from === net.hostId && typeof data?.code === 'string' ? data.code.trim().slice(0, 40) : '';
-      if (code) { toast('🌍 The city is opening to friends over the internet. One moment…', 'gold'); setTimeout(() => moveTo(code), 1500); }
+      if (from !== net.hostId || typeof data?.code !== 'string') return;
+      const code = data.code.trim().slice(0, 40);
+      toast(code ? '🌍 The city is opening to friends over the internet. One moment…' : '🏠 The city is going back to this Wi-Fi only. One moment…', 'gold'); setTimeout(() => moveTo(code), 1500);
     }
     else if (!host) return;
     else if (kind === 'done') host.done(from, data || {});
@@ -1117,6 +1118,7 @@ const handlers = {
     else if (kind === 'team') host.teamAct(from, data);
     else if (kind === 'take' || kind === 'drop' || kind === 'keep' || kind === 'mine') host.carry(from, kind, data);
     else if (kind === 'give') host.give(from, data);
+    else if (kind === 'gift') host.gift(from, data);
     else if (kind === 'grab') {
       const it = host.grab(from, data || {});
       if (it) from === net.selfId ? grant(it.t) : net.sendTo(from, 'grant', { t: it.t });
@@ -1224,7 +1226,7 @@ function hostCity(id) {
   const saved = id && loadWorlds()[id];
   const world = saved ? { id, key: saved.key, name: saved.name } : { id: rid(), key: rid(), name: `${P.name}'s city` };
   st = newState();
-  if (saved) Object.assign(st, { d: saved.d, have: saved.have.slice(), total: saved.total, rooms: { ...saved.rooms }, built: saved.built | 0, next: saved.next || null, gen: saved.gen | 0, mix: saved.mix, props: { ...saved.props } });
+  if (saved) Object.assign(st, { d: saved.d, have: saved.have.slice(), total: saved.total, rooms: { ...saved.rooms }, built: saved.built | 0, next: saved.next || null, gen: saved.gen | 0, mix: saved.mix, props: { ...saved.props }, gifts: { ...saved.gifts } });
   host = new Host(st);
   net.open(world);
   enterCity();
@@ -1288,13 +1290,27 @@ function moveTo(code) {
   try { sessionStorage.setItem('qq.newcode', '1'); } catch { /* ignore */ }
   reloadInPlace();
 }
-/** Host: make a room code and take the whole city, everyone in it included, to that room. */
-function openToInternet() {
-  if (!net.isHost) return;
-  const code = makeCode();
-  net.broadcast('move', { code });
-  toast('🌍 Opening the city to friends over the internet…', 'gold');
-  setTimeout(() => moveTo(code), 700);
+/**
+ * Host: take the whole city to the room for `code`, or back to the same-Wi-Fi room when the code is empty.
+ * The host changes rooms without reloading, so its game never stops. The others here are told to follow.
+ */
+let moving = false;
+async function switchRoom(code) {
+  if (!net.isHost || moving) return;
+  moving = true; paintCrewNet();
+  const world = net.world, old = net;
+  old.broadcast('move', { code });
+  setCrew(code); dropHashRoom(); saveWorld(world, st);
+  await new Promise(r => setTimeout(r, 700)); // time for that message to go out
+  try {
+    const n = new Net(handlers), room = await findRoom(code, new URLSearchParams(location.hash.slice(1)).get('lan'));
+    await n.join(room.id, { password: code, lanOnly: room.lan });
+    old.close(); net = n; roomCode = code; roomId = room.id; roomLabel = room.label;
+    others.clear();
+    net.open(world);
+    toast(code ? `🌍 The city is open. Room code: ${code}` : '🏠 The city is closed to outsiders. Only this Wi-Fi can join.', 'gold');
+  } catch (e) { console.warn(e); toast('Could not change the room. Please try again.'); }
+  moving = false; paintCrewNet();
 }
 
 /** After a reload: back into the building this player was in, if it is still standing here. */
@@ -1334,7 +1350,7 @@ function enterCity() {
   timersOn = true;
   setInterval(hostTick, 250);
   // The city is saved whenever anything in it changed: bricks, neighbors helped, or things moved or taken indoors.
-  const cityMark = () => st.total + Object.values(st.rooms || {}).reduce((a, b) => a + b, 0) + JSON.stringify(st.props || {});
+  const cityMark = () => st.total + Object.values(st.rooms || {}).reduce((a, b) => a + b, 0) + JSON.stringify(st.props || {}) + JSON.stringify(st.gifts || {});
   setInterval(() => { const sum = cityMark(); if (net.world && sum !== savedTotal) { savedTotal = sum; saveWorld(net.world, st); } saveAll(); }, 4000);
   addEventListener('pagehide', () => { if (net.world) saveWorld(net.world, st); });
   addEventListener('pagehide', saveAll);
@@ -1515,6 +1531,15 @@ const HOME_M = { id: 'home', who: '', face: '', title: 'Your house', ask: '', th
 /** The id of the thing a player is carrying, or ''. */
 const carriedBy = pid => Object.keys(st.held || {}).find(id => st.held[id] === pid) || '';
 const myCarry = () => carriedBy(net.selfId);
+// Things from the shops can be put down anywhere in the city, for anyone to pick up: a way to give presents.
+const giftHeldBy = pid => Object.keys(st.gifts || {}).find(id => st.gifts[id][3] === pid) || '';
+const myGift = () => giftHeldBy(net.selfId);
+/** The shop thing on the ground that the player is standing by, or ''. */
+function giftNear() {
+  let best = '', bd = 50;
+  for (const [id, g] of Object.entries(st.gifts || {})) { const d = Math.hypot(g[0] - me.x, g[1] - me.y); if (!g[3] && d < bd) { bd = d; best = id; } }
+  return best;
+}
 const homeNear = () => { const h = homeSpot(); return builtAt(0, HOME_K) && Math.hypot(me.x - h.x, (me.y - h.y - 16) / 0.6) < ZONE_R; };
 /** The loose thing the player is standing by, if any. */
 function propNear() {
@@ -1530,6 +1555,7 @@ function propNear() {
 function enterHome() {
   inside = { id: HOME_ID, m: HOME_M, placed: 6, mask: 63, want: -1, last: -1, fin: true, pop: 1, x: 0.88, y: 0.4, talk: 0, wig: null, near: null, job: 0, out: new Set(), nearF: -1, g: { path: [], labels: {} }, perm: null, peek: 0, keeping: '', room: 0, hand: null };
   for (const it of P.home) delete it.held;
+  if (myGift()) { P.hand = { e: st.gifts[myGift()][2] }; net.toHost('gift', { k: 'eat', id: myGift() }); } // picked up in the city: it is this player's now
   if (P.hand) { // something just bought comes in with the player
     const it = { id: 'b' + Date.now().toString(36), e: P.hand.e, x: 0.8, y: 0.5, r: 0, held: true };
     P.home.push(it); inside.hand = it; P.hand = null; S.saveProfile(P);
@@ -1584,11 +1610,11 @@ function buy(n) {
     toast(`🛍️ You bought ${it.e} ${it.name}. It is in your wardrobe 🎒 and you have it on.`, 'gold');
     return openShop(shopOpen);
   }
-  if (P.hand || myCarry()) { beep(220, 0.14, 'triangle', 0.06); toast('Your hands are full. Take that home first.'); return; }
+  if (P.hand || myCarry() || myGift()) { beep(220, 0.14, 'triangle', 0.06); toast('Your hands are full. Put that down first.'); return; }
   P.coins -= it.price;
   P.hand = { e: it.e, name: it.name }; // carried home by hand
   S.saveProfile(P); sfx.coin(); hudAt = 0;
-  toast(`🛍️ You bought ${it.e} ${it.name}. Carry it home: press H to walk there.`, 'gold');
+  toast(`🛍️ You bought ${it.e} ${it.name}. Carry it home (H walks there), or put it down anywhere as a present.`, 'gold');
   closeShop();
 }
 /** H on the map: hurry home, through the opened neighborhoods. */
@@ -1648,8 +1674,8 @@ const HOME_ROOMS = ['front room', 'back room'];
 /** Enter, in the house: put down what is carried, pick up what is near, or leave by the door. */
 function homeEnter() {
   const id = myCarry(), it = inside.nearItem, hand = inside.hand;
-  if (hand) { // something from a shop: it is moved about by hand, and never leaves the house
-    if (homeAtDoor()) { toast('Things from the shops stay in your house. Put it down first.'); return; }
+  if (hand) { // something from a shop: it is moved about by hand
+    if (homeAtDoor()) { P.home = P.home.filter(x => x !== hand); P.hand = { e: hand.e }; inside.hand = null; S.saveProfile(P); return leaveBuilding(); } // out it goes, perhaps as a present
     if (trashNear()) { P.home = P.home.filter(x => x !== hand); beep(180, 0.18, 'triangle', 0.07); toast(`🗑️ You threw ${hand.e} away.`); }
     else { Object.assign(hand, { x: +inside.x.toFixed(3), y: +inside.y.toFixed(3), r: inside.room }); delete hand.held; sfx.load(); }
     inside.hand = null; S.saveProfile(P);
@@ -1670,7 +1696,7 @@ function homeEnter() {
 }
 function homeHint() {
   const id = myCarry(), it = inside.nearItem, e = inside.hand ? inside.hand.e : id ? propOf(id).e : '';
-  return (homeAtDoor() ? (inside.hand ? `${e} stays in the house. Walk in and press Enter to put it down.` : id ? `Press Enter to go outside with ${e}.` : 'Press Enter to go back outside.')
+  return (homeAtDoor() ? (inside.hand || id ? `Press Enter to go outside with ${e}.` : 'Press Enter to go back outside.')
     : e && trashNear() ? `🗑️ Press Enter to throw ${e} away. It will be gone for good.`
     : e ? `Press Enter to put ${e} down here.`
       : inside.room === 0 && trashNear() ? '🗑️ The trash can. Carry a thing here to throw it away.'
@@ -1862,10 +1888,11 @@ function updatePrompt() {
   else hint = 'Walk to a glowing circle. Press Enter for the nearest one.';
   if (P.quest && !inside && !c.base && !doorId) hint = errandHint() || hint;
   if (inside && inside.m.game === 'home') hint = homeHint();
-  else if (!inside && P.hand) hint = homeNear() ? `🏡 Press Enter to carry ${P.hand.e} into your house.` : `You are carrying ${P.hand.e} home. Press H to walk to your house 🏡.`;
+  else if (!inside && (P.hand || myGift())) { const e = P.hand ? P.hand.e : st.gifts[myGift()][2]; hint = homeNear() ? `🏡 Press Enter to carry ${e} into your house.` : `You are carrying ${e}. Press Enter to put it down here, or H to walk to your house 🏡.`; }
   else if (!inside && myCarry()) hint = homeNear() ? `🏡 Press Enter to carry ${propOf(myCarry()).e} into your house.` : `Press Enter to put ${propOf(myCarry()).e} down. Your house 🏡 is in ${district(0).name}.`;
   else if (!inside && !c.base && homeNear()) hint = '🏡 Your house. Press Enter to go in.';
   else if (nearProp) hint = `Press Enter to pick up ${propOf(nearProp).e}.`;
+  else if (!inside && !c.base && giftNear()) hint = `Press Enter to pick up ${st.gifts[giftNear()][2]}.`;
   else if (!inside && !c.base && shopNear() >= 0) hint = `${SHOP_KINDS[shopOf(shopNear()).kind].icon} ${shopOf(shopNear()).name}. Press Enter to see what is for sale. You have 🪙 ${P.coins}.`;
   $('hint').textContent = hint;
   return c.zone;
@@ -1906,9 +1933,12 @@ function pressEnter() {
   if (engaged) return;
   const c = context();
   if (inside && inside.m.game === 'home') return homeEnter();
-  if (!inside && P.hand) { // something from a shop only goes down at home
+  if (!inside && (P.hand || myGift())) { // something from a shop: into the house, or down on the ground for anyone
     if (homeNear()) return enterHome();
-    toast(`${P.hand.e} is for your house 🏡. Press H to walk home.`); return;
+    if (!walkable(me.x, me.y + 4, st.d)) return;
+    if (P.hand) { net.toHost('gift', { k: 'put', e: P.hand.e, x: me.x, y: me.y + 4 }); P.hand = null; S.saveProfile(P); }
+    else net.toHost('gift', { k: 'put', id: myGift(), x: me.x, y: me.y + 4 });
+    sfx.load(); return;
   }
   if (!inside && myCarry()) { // hands full: into the house, or down on the ground
     if (homeNear()) return enterHome();
@@ -1916,6 +1946,7 @@ function pressEnter() {
   }
   if (!inside && !c.base && homeNear()) return enterHome();
   if (nearProp && !c.base) { net.toHost('take', { id: nearProp }); sfx.key(); return; }
+  if (!inside && !c.base && giftNear() && !gatherCarry()) { net.toHost('gift', { k: 'pick', id: giftNear() }); sfx.key(); return; }
   if (!inside && !c.base && shopNear() >= 0) return openShop(shopNear());
   if (c.base && c.base[0] === 'q' && errandMode() === 'letter') return deliverLetter();
   if (c.base) {
@@ -2010,19 +2041,25 @@ function paintCrew(now) {
     row(o?.name || 'someone new', o?.color | 0, o?.away ? 'away' : whereIs(o?.in, !!o?.seen && now - o.at < 6000));
   }
 }
+let shareDraft = '';
 /** Under the list: this city's room code, or (for the host of a same-Wi-Fi city) a button to make one. */
 function paintCrewNet() {
   const el = $('crewNet'); el.innerHTML = '';
   const add = (tag, text, cls) => { const x = document.createElement(tag); x.textContent = text; if (cls) x.className = cls; el.appendChild(x); return x; };
-  if (roomCode) {
+  if (net.isHost && roomId) { // the host decides: a share code is ready, and a box to tick opens the city to outsiders
+    shareDraft ||= makeCode();
+    add('small', '🌍 Share code');
+    const inp = add('input'); inp.value = roomCode || shareDraft; inp.maxLength = 40; inp.spellcheck = false; inp.autocomplete = 'off'; inp.disabled = !!roomCode || moving;
+    inp.setAttribute('aria-label', 'Share code'); inp.oninput = () => { shareDraft = inp.value; };
+    const lab = add('label'), box = document.createElement('input'); box.type = 'checkbox'; box.checked = !!roomCode; box.disabled = moving;
+    lab.append(box, ' Open to friends on other networks');
+    box.onchange = () => { const code = inp.value.trim().toLowerCase(); if (box.checked && code.length < 4) { box.checked = false; toast('The share code needs at least 4 letters.'); return; } switchRoom(box.checked ? code : ''); };
+    add('small', moving ? 'One moment…' : roomCode ? 'Friends anywhere can join: they pick "Room code" on the start screen and type these words.' : 'Only people on your Wi-Fi can join now. Tick the box, and friends anywhere can join with this code.');
+  } else if (roomCode) {
     add('small', '🌍 Room code');
     add('div', roomCode, 'code');
     add('small', 'Friends anywhere can join: they pick "Room code" on the start screen and type these words.');
-  } else if (net.isHost && roomId) {
-    add('button', '🌍 Invite friends over the internet').onclick = () => {
-      if (confirm('Open this city to friends on other networks? The game makes a four-word room code and moves everyone here into that room. It takes a few seconds.')) openToInternet();
-    };
-  } else if (roomId) add('small', '🏠 A same-Wi-Fi city. The builder who opened it can invite friends over the internet from this list.');
+  } else if (roomId) add('small', '🏠 A same-Wi-Fi city. The builder who opened it can open it to friends on other networks from this list.');
 }
 function crewOpen(open) {
   $('crewPop').classList.toggle('hidden', !open);
@@ -2048,8 +2085,8 @@ function updateHud(now) {
   if (st.boss) { $('bosshp').style.width = st.boss.hp / st.boss.max * 100 + '%'; $('bosstxt').textContent = `TYPO MONSTER · ${Math.ceil(st.boss.left)}s`; }
   const done = Math.min(S.SHIFT_LESSONS, P.day.lessons);
   $('shift').textContent = P.pacing ? `⭐ ${done}/${S.SHIFT_LESSONS}` : `⭐ ${P.day.lessons}`;
-  const pw = [P.shields ? `🛡️×${P.shields}` : '', `🪙 ${P.coins}`, now < bootsUntil ? '👟' : '', P.streak >= 3 ? `🔥${P.streak}` : ''].filter(Boolean).join('  ');
-  $('powers').textContent = pw; $('powers').classList.toggle('hidden', !pw);
+  const pw = [now < bootsUntil ? '👟' : '', P.streak >= 3 ? `🔥${P.streak}` : ''].filter(Boolean).join('  ');
+  $('pwShield').textContent = P.shields ? `🛡️×${P.shields}` : ''; $('pwCoin').textContent = `🪙 ${P.coins}`; $('pwRest').textContent = pw;
   const crew = Math.max(0, net.order.length - 1); // everyone the host counts as in this city
   $('crew').textContent = !net.ready ? '🔎' : `👷 ${1 + crew}`;
   if (!$('crewPop').classList.contains('hidden')) paintCrew(now);
@@ -2171,7 +2208,7 @@ function frame(now) {
       }
     }
   }
-  if (P.quest?.items && !inside && !P.quest.carry && !P.hand && !myCarry()) { // walking over one picks it up
+  if (P.quest?.items && !inside && !P.quest.carry && !P.hand && !myCarry() && !myGift()) { // walking over one picks it up
     const n = P.quest.items.findIndex(([x, y]) => Math.hypot(x - me.x, y - me.y) < 30);
     if (n >= 0) { P.quest.items.splice(n, 1); P.quest.carry = true; sfx.load(); S.saveProfile(P); }
   }
@@ -2227,8 +2264,8 @@ function frame(now) {
   }
   // who carries what
   const mine = myCarry();
-  me.carry = inside?.hand ? inside.hand.e : P.hand ? P.hand.e : gatherCarry() ? gatherCarry() : mine ? propOf(mine).e : '';
-  for (const o of others.values()) { const id = carriedBy(o.id); o.carry = id ? propOf(id).e : o.bag || ''; }
+  me.carry = inside?.hand ? inside.hand.e : P.hand ? P.hand.e : myGift() ? st.gifts[myGift()][2] : gatherCarry() ? gatherCarry() : mine ? propOf(mine).e : '';
+  for (const o of others.values()) { const id = carriedBy(o.id); const gf = giftHeldBy(o.id); o.carry = id ? propOf(id).e : gf ? st.gifts[gf][2] : o.bag || ''; }
   if (inside && inside.keeping && inside.keeping !== mine) inside.keeping = '';
   if (mine && mine !== inside?.keeping && P.home.some(it => it.id === mine)) { P.home = P.home.filter(it => it.id !== mine); S.saveProfile(P); } // picked up from the house
   cam.x += (me.x - cam.x) * Math.min(1, dt * 6);
@@ -2249,6 +2286,7 @@ function frame(now) {
     w: vw, h: vh, cam, st, t: now / 1000, me, others: liveOthers(now).filter(o => !o.inside), all: liveOthers(now),
     door: doorId, roomDone: id => roomDone(roomKey(id)),
     nearProp, special, shopAt: shopOf, shopKinds: SHOP_KINDS,
+    gifts: Object.entries(st.gifts || {}).filter(([, g]) => !g[3]).map(([id, g]) => ({ x: g[0], y: g[1], e: g[2], near: !inside && !myCarry() && !P.hand && !myGift() && id === giftNear() })),
     loot: P.quest?.items && !inside ? P.quest.items.map(([x, y]) => ({ x, y, e: ERRANDS[P.quest.k].icon })) : [],
     marks: P.quest ? new Map(errandLeft().map(id => [id, ERRANDS[P.quest.k].icon])) : null,
     zone, job: curJob, weak: st.boss ? S.weakKeys(P, 4) : [], bossHit, fx,
@@ -2261,6 +2299,7 @@ function frame(now) {
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   if (mode === 'start' || mode === 'lobby') return;
+  if (e.target?.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range') return; // typing a share code
   const ch = charOf(e);
   if (Arcade.on()) { // an arcade game has the keyboard
     if (e.key === 'Tab') closeArcade(); else if (e.key === 'Enter') { if (Arcade.isOver() && payArcade()) { Arcade.enter(); $('arcBest').textContent = $('arcBest').textContent.replace(/You have 🪙 \d+/, `You have 🪙 ${P.coins}`); } } else if (ch) Arcade.key(ch);
@@ -2338,16 +2377,19 @@ function openAdult() {
     `progress to next step: ${P.credits}/${S.creditsNeeded(P)}` + (weak ? ` · keys to work on: ${weak}` : '');
   $('adult').classList.remove('hidden');
 }
-// Clicking the shields in the bar puts one down just behind the player, for a teammate to walk over and pick up.
-$('powers').onclick = () => {
-  if (mode !== 'game' || inside || !P.shields) return;
+// Clicking the shields or the coins in the bar puts a shield or three coins down just behind the player, for a teammate to walk over and pick up.
+function putDown(t) {
+  if (mode !== 'game' || inside || (t ? P.coins < 3 : !P.shields)) { if (t && mode === 'game' && !inside) toast('🪙 You need 3 coins to put some down.'); return; }
   let x = me.x - me.face * 48, y = me.y;
   if (!walkable(x, y, st.d)) x = me.x + me.face * 48;
   if (!walkable(x, y, st.d)) return;
-  P.shields--; S.saveProfile(P); hudAt = 0;
-  net.toHost('give', { x, y }); sfx.load();
-  toast('🛡️ You put a shield down. A teammate can walk over it to pick it up.');
-};
+  if (t) P.coins -= 3; else P.shields--;
+  S.saveProfile(P); hudAt = 0;
+  net.toHost('give', { x, y, t }); t ? sfx.coin() : sfx.load();
+  toast(t ? '🪙 You put 3 coins down. A teammate can walk over them to pick them up.' : '🛡️ You put a shield down. A teammate can walk over it to pick it up.');
+}
+$('pwShield').onclick = () => putDown(0);
+$('pwCoin').onclick = () => putDown(1);
 $('btnFull').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); else goFull();
 };
