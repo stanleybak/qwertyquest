@@ -12,7 +12,7 @@ import * as Arcade from './arcade.js';
 import VERSION from './version.js';
 
 const $ = id => document.getElementById(id);
-const BUILD = '2026-11-14s';
+const BUILD = '2026-12-13a';
 const P = S.loadProfile();
 let mode = 'start';            // start | lobby | game
 let st = newState();           // shared city state (host-owned)
@@ -1325,8 +1325,30 @@ function backInside(at) {
   g.hasKey = G.mergeSeen(g, mz.s); G.mergeBits(g.walked, mz.w);
   g.walked[g.cell] = 1; G.reveal(g, g.cell);
 }
+/**
+ * The city was started over, so each player starts over in it too: an empty
+ * house, empty hands, no errand, plain work clothes and nothing in the
+ * wardrobe. Typing level, coins and shields are the player's own and stay.
+ * Each city's restart count is remembered, so a device that was away when it
+ * happened catches up the next time it sees that city.
+ */
+function checkRestart() {
+  const id = net.world?.id, gen = st.gen | 0;
+  if (!id) return;
+  const seen = P.gens[id];
+  if (seen === gen) return;
+  P.gens[id] = gen;
+  if (seen !== undefined && seen < gen) {
+    if (inside) leaveBuilding(); else stopTyping();
+    P.home = []; P.hand = null; P.quest = null; P.own = [];
+    P.wear = { hat: 'h0', tool: 't0', pet: 'p0', ride: 'r0' };
+    sendProfile();
+  }
+  S.saveProfile(P);
+}
 function enterCity() {
   mode = 'game'; enteredAt = performance.now();
+  checkRestart();
   $('lobby').classList.add('hidden');
   $('hud').classList.remove('hidden'); $('panel').classList.remove('hidden');
   saveWorld(net.world, st); savedTotal = st.total; // remember this city (and its key) from the first moment
@@ -2262,6 +2284,7 @@ function frame(now) {
     f.x += f.vx * dt; f.y += f.vy * dt; if (f.g) f.vy += f.g * dt;
     if ((f.life -= dt) <= 0) fx.splice(i, 1);
   }
+  checkRestart();
   // who carries what
   const mine = myCarry();
   me.carry = inside?.hand ? inside.hand.e : P.hand ? P.hand.e : myGift() ? st.gifts[myGift()][2] : gatherCarry() ? gatherCarry() : mine ? propOf(mine).e : '';

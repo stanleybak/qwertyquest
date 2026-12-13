@@ -256,7 +256,7 @@ export function quizRight(m, g, placed) {
 export function quizAsk(m, g, placed) {
   if (m.fun === 'homes') return `Where does ${m.items[g.seq[placed]]} live? Type that home's word.`;
   if (m.fun === 'odd') return 'One of these is different. Type its word.';
-  if (m.fun === 'tune') return `Play the tune back: note ${tuneAt(placed)[1] + 1} of ${g.song[tuneAt(placed)[0]].length}. Type that instrument's word.`;
+  if (m.fun === 'tune') return `Play the tune: ${m.items[quizRight(m, g, placed)]} is next. Type its word.`;
   if (m.fun === 'dig') return 'Where is the treasure buried? Type a spot\'s word to dig there.';
   return 'Quick, catch the rabbit! Type the word of the hole he is in.';
 }
@@ -264,7 +264,7 @@ export function quizAsk(m, g, placed) {
 export function quizMiss(m, g, pick, right) {
   if (m.fun === 'homes') return 'That is not its home. Try another!';
   if (m.fun === 'odd') return 'That one is the same as the others. Look again!';
-  if (m.fun === 'tune') { g.play = 0; return 'Not that one. Listen to the tune again.'; }
+  if (m.fun === 'tune') { g.play = 0; return `Not that one. The tune shows which comes next: ${m.items[right]}.`; }
   if (m.fun === 'dig') { g.dug[pick] = right > pick ? '➡️' : '⬅️'; return `Nothing here. The treasure is further ${g.dug[pick]}`; }
   g.hole = (g.hole + 1 + ((Math.random() * 3) | 0)) % 4; g.wait = 0;
   return 'Missed! He popped up somewhere else.';
@@ -490,7 +490,20 @@ function drawQuiz(ctx, v, F) {
       if (lit) { ctx.fillStyle = '#fff8'; ctx.beginPath(); ctx.arc(X(i, 4), y, 44, 0, 7); ctx.fill(); }
       emoji(ctx, m.items[i], X(i, 4), y - (lit ? 8 : 0), lit ? 66 : 50);
     }
-    emoji(ctx, done ? '🎶' : '🎵'.repeat(tuneAt(p)[1]) || '👂', R.fx(0.25), y, 30);
+    emoji(ctx, done ? '🎶' : '👂', R.fx(0.25), y, 30);
+    if (!done) { // the tune is also written out, so nobody has to remember it by ear
+      const [s, at] = tuneAt(p), song = g.song[s], gap = 62, x0 = R.fx(0.5) - (song.length - 1) * gap / 2, sy = y - 92;
+      ctx.fillStyle = '#fffd'; ctx.beginPath(); ctx.roundRect(x0 - 96, sy - 30, (song.length - 1) * gap + 150, 60, 18); ctx.fill();
+      ctx.fillStyle = '#6b6480'; ctx.font = '800 14px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('TUNE', x0 - 84, sy);
+      song.forEach((n, k) => {
+        const x = x0 + k * gap, playing = g.lit === n && Math.floor(g.play / 0.75) === k;
+        if (k === at) { ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, sy, 26, 0, 7); ctx.stroke(); } // play this one next
+        ctx.globalAlpha = k < at ? 0.35 : 1;
+        emoji(ctx, m.items[n], x, sy + 1, playing ? 44 : 34);
+        ctx.globalAlpha = 1;
+        if (k < at) emoji(ctx, '✅', x + 14, sy + 14, 16);
+      });
+    }
   } else if (m.fun === 'dig') {
     for (let i = 0; i < 7; i++) {
       const x = X(i, 7);

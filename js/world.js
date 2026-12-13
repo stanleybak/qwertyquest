@@ -578,7 +578,7 @@ export class Host {
     // A copy from before the city was last started over is out of date; one from after replaces this city.
     const gen = w.gen | 0;
     if (gen < (st.gen | 0)) return;
-    if (gen > (st.gen | 0)) { setMix(Number.isInteger(w.mix) ? w.mix : 0); Object.assign(st, { gen, mix: Number.isInteger(w.mix) ? w.mix : 0, team: null, d: 0, have: [0, 0, 0, 0, 0, 0], total: 0, rooms: {}, built: 0, next: null, boss: null, items: [], jobs: [] }); this.event('merged'); }
+    if (gen > (st.gen | 0)) { setMix(Number.isInteger(w.mix) ? w.mix : 0); Object.assign(st, { gen, mix: Number.isInteger(w.mix) ? w.mix : 0, team: null, props: {}, held: {}, gifts: {}, d: 0, have: [0, 0, 0, 0, 0, 0], total: 0, rooms: {}, built: 0, next: null, boss: null, items: [], jobs: [] }); this.event('merged'); }
     for (const [k, n] of Object.entries(w.rooms && typeof w.rooms === 'object' ? w.rooms : {}).slice(0, 2000)) {
       if (roomOk(k, Math.max(st.d, w.d))) st.rooms[k] = 64 | toMask(k, st.rooms[k]) | toMask(k, Math.min(127, Math.max(0, n | 0)));
     }
