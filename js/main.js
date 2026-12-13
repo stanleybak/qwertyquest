@@ -12,7 +12,7 @@ import * as Arcade from './arcade.js';
 import VERSION from './version.js';
 
 const $ = id => document.getElementById(id);
-const BUILD = '2026-12-13b';
+const BUILD = '2026-12-13c';
 const P = S.loadProfile();
 let mode = 'start';            // start | lobby | game
 let st = newState();           // shared city state (host-owned)
@@ -1693,6 +1693,12 @@ const TRASH_X = 0.17;
 const trashNear = () => inside.room === 0 && inside.y < 0.4 && Math.abs(inside.x - TRASH_X) < 0.07;
 const homeAtDoor = () => inside.room === 0 && inside.x > 0.8; // anywhere near the door counts // the front door is in the first room
 const HOME_ROOMS = ['front room', 'back room'];
+/**
+ * Does the city know this thing as one of its own that is indoors? If not (the
+ * city was started over or stepped back since it was carried home), the host
+ * would refuse to hand it over, so the house moves it by hand like a shop thing.
+ */
+const cityKeeps = id => /^\d{1,4}:\d{1,2}$/.test(id) && parseInt(id) <= st.d && st.props?.[id] === 0 && !st.held?.[id];
 /** Enter, in the house: put down what is carried, pick up what is near, or leave by the door. */
 function homeEnter() {
   const id = myCarry(), it = inside.nearItem, hand = inside.hand;
@@ -1712,7 +1718,7 @@ function homeEnter() {
   if (id) {
     P.home.push({ id, e: propOf(id).e, x: +inside.x.toFixed(3), y: +inside.y.toFixed(3), r: inside.room });
     inside.keeping = id; net.toHost('keep', { id }); sfx.load(); S.saveProfile(P);
-  } else if (it && String(it.id)[0] === 'b') { it.held = true; inside.hand = it; sfx.key(); }
+  } else if (it && (String(it.id)[0] === 'b' || !cityKeeps(it.id))) { it.held = true; inside.hand = it; sfx.key(); }
   else if (it) { net.toHost('take', { id: it.id, out: true }); sfx.key(); }
   else if (inside.nearArc >= 0) openArcade(inside.nearArc);
 }
