@@ -12,7 +12,7 @@ import * as Arcade from './arcade.js';
 import VERSION from './version.js';
 
 const $ = id => document.getElementById(id);
-const BUILD = '2026-12-13a';
+const BUILD = '2026-12-13b';
 const P = S.loadProfile();
 let mode = 'start';            // start | lobby | game
 let st = newState();           // shared city state (host-owned)
@@ -1575,11 +1575,11 @@ function propNear() {
   return best;
 }
 function enterHome() {
-  inside = { id: HOME_ID, m: HOME_M, placed: 6, mask: 63, want: -1, last: -1, fin: true, pop: 1, x: 0.88, y: 0.4, talk: 0, wig: null, near: null, job: 0, out: new Set(), nearF: -1, g: { path: [], labels: {} }, perm: null, peek: 0, keeping: '', room: 0, hand: null };
+  inside = { id: HOME_ID, m: HOME_M, placed: 6, mask: 63, want: -1, last: -1, fin: true, pop: 1, x: 0.74, y: 0.4, talk: 0, wig: null, near: null, job: 0, out: new Set(), nearF: -1, g: { path: [], labels: {} }, perm: null, peek: 0, keeping: '', room: 0, hand: null };
   for (const it of P.home) delete it.held;
   if (myGift()) { P.hand = { e: st.gifts[myGift()][2] }; net.toHost('gift', { k: 'eat', id: myGift() }); } // picked up in the city: it is this player's now
   if (P.hand) { // something just bought comes in with the player
-    const it = { id: 'b' + Date.now().toString(36), e: P.hand.e, x: 0.8, y: 0.5, r: 0, held: true };
+    const it = { id: 'b' + Date.now().toString(36), e: P.hand.e, x: 0.7, y: 0.5, r: 0, held: true };
     P.home.push(it); inside.hand = it; P.hand = null; S.saveProfile(P);
   }
   auto = null; held.clear(); stopTyping();
@@ -1691,7 +1691,7 @@ function closeArcade() { Arcade.stop(); $('arcade').classList.add('hidden'); S.s
 /** The trash can stands by the back wall of the front room. */
 const TRASH_X = 0.17;
 const trashNear = () => inside.room === 0 && inside.y < 0.4 && Math.abs(inside.x - TRASH_X) < 0.07;
-const homeAtDoor = () => inside.room === 0 && inside.x > 0.9; // the front door is in the first room
+const homeAtDoor = () => inside.room === 0 && inside.x > 0.8; // anywhere near the door counts // the front door is in the first room
 const HOME_ROOMS = ['front room', 'back room'];
 /** Enter, in the house: put down what is carried, pick up what is near, or leave by the door. */
 function homeEnter() {
@@ -1901,6 +1901,9 @@ function updatePrompt() {
   } else if (c.base === 'boss') hint = 'Press Enter to fight the Typo Monster!';
   else if (c.job) hint = `Press Enter to help. ${JOBS[c.job.t].hint}`;
   else if (c.base) hint = 'Press Enter to start building here.';
+  else if (nearProp) hint = `Press Enter to pick up ${propOf(nearProp).e}.`;
+  else if (!inside && !c.base && !P.hand && !myGift() && !myCarry() && giftNear() && !gatherCarry()) hint = `Press Enter to pick up ${st.gifts[giftNear()][2]}.`;
+  else if (!inside && !c.base && !P.hand && !myGift() && !myCarry() && homeNear()) hint = '🏡 Your house. Press Enter to go in.';
   else if (doorId && jobIn(doorId)) hint = `${JOBS[jobIn(doorId).t].icon} Trouble inside! Press Enter to go in and help.`;
   else if (doorId && errandLeft().includes(doorId)) hint = `${ERRANDS[P.quest.k].icon} ${missionFor(...doorId.split(':').map(Number)).who} is in here. Press Enter to go in.`;
   else if (doorId && finaleShut(doorId)) hint = '🔒 The team building. It opens when the five other neighbors here have been helped.';
@@ -1912,9 +1915,6 @@ function updatePrompt() {
   if (inside && inside.m.game === 'home') hint = homeHint();
   else if (!inside && (P.hand || myGift())) { const e = P.hand ? P.hand.e : st.gifts[myGift()][2]; hint = homeNear() ? `🏡 Press Enter to carry ${e} into your house.` : `You are carrying ${e}. Press Enter to put it down here, or H to walk to your house 🏡.`; }
   else if (!inside && myCarry()) hint = homeNear() ? `🏡 Press Enter to carry ${propOf(myCarry()).e} into your house.` : `Press Enter to put ${propOf(myCarry()).e} down. Your house 🏡 is in ${district(0).name}.`;
-  else if (!inside && !c.base && homeNear()) hint = '🏡 Your house. Press Enter to go in.';
-  else if (nearProp) hint = `Press Enter to pick up ${propOf(nearProp).e}.`;
-  else if (!inside && !c.base && giftNear()) hint = `Press Enter to pick up ${st.gifts[giftNear()][2]}.`;
   else if (!inside && !c.base && shopNear() >= 0) hint = `${SHOP_KINDS[shopOf(shopNear()).kind].icon} ${shopOf(shopNear()).name}. Press Enter to see what is for sale. You have 🪙 ${P.coins}.`;
   $('hint').textContent = hint;
   return c.zone;
@@ -1966,9 +1966,10 @@ function pressEnter() {
     if (homeNear()) return enterHome();
     net.toHost('drop', { id: myCarry(), x: me.x, y: me.y + 4 }); sfx.load(); return;
   }
-  if (!inside && !c.base && homeNear()) return enterHome();
+  // picking something up comes before going in anywhere
   if (nearProp && !c.base) { net.toHost('take', { id: nearProp }); sfx.key(); return; }
   if (!inside && !c.base && giftNear() && !gatherCarry()) { net.toHost('gift', { k: 'pick', id: giftNear() }); sfx.key(); return; }
+  if (!inside && !c.base && homeNear()) return enterHome();
   if (!inside && !c.base && shopNear() >= 0) return openShop(shopNear());
   if (c.base && c.base[0] === 'q' && errandMode() === 'letter') return deliverLetter();
   if (c.base) {
